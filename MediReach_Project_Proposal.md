@@ -1,18 +1,18 @@
 # Project Proposal
 
-## MediReach — A Future-Vision Platform for Digital Medicine Access in Bangladesh
+## MediReach - A Future-Vision Platform for Digital Medicine Access in Bangladesh
 
-*(MediReach is a working title — rename freely.)*
+*(MediReach is a working title - rename freely.)*
 
 ---
 
 ## 1. Introduction
 
-Access to medicine in Bangladesh still depends almost entirely on physically visiting a pharmacy. This works for common medicines but fails badly for rare, low-demand, or specialist drugs, which most shops do not keep in stock. A patient who needs an uncommon medicine may have to travel across the city — or across districts — to find a single pharmacy that carries it.
+Access to medicine in Bangladesh still depends almost entirely on physically visiting a pharmacy. This works for common medicines but fails badly for rare, low-demand, or specialist drugs, which most shops do not keep in stock. A patient who needs an uncommon medicine may have to travel across the city - or across districts - to find a single pharmacy that carries it.
 
 MediReach is a **future-vision web platform** that models how the online purchase of medicine in Bangladesh could work once government and regulatory frameworks (the Directorate General of Drug Administration, DGDA) formally support it. It is designed as an academic prototype: it demonstrates the architecture, user flows, and safety design of a national digital medicine marketplace, rather than operating as a live commercial pharmacy.
 
-The platform connects registered pharmacies, doctors, and patients in one system, makes hard-to-find medicines discoverable and orderable across locations, and introduces an **AI caution layer** that provides information and safety warnings about medicines — always downstream of a doctor's decision, never as a replacement for one.
+The platform connects registered pharmacies, doctors, and patients in one system, makes hard-to-find medicines discoverable and orderable across locations, and introduces an **AI caution layer** that provides information and safety warnings about medicines - always downstream of a doctor's decision, never as a replacement for one.
 
 ---
 
@@ -32,7 +32,7 @@ MediReach addresses these gaps as a coherent, forward-looking design.
 
 ## 3. Motivation and Rationale
 
-This project treats digital medicine access as an inevitability worth designing for in advance. As Bangladesh advances its digital-health agenda and the DGDA develops guidelines — including a recently approved guideline on the regulation of AI and medical robotics in healthcare — a well-designed model of a compliant, safe online medicine system has clear academic and social value.
+This project treats digital medicine access as an inevitability worth designing for in advance. As Bangladesh advances its digital-health agenda and the DGDA develops guidelines - including a recently approved guideline on the regulation of AI and medical robotics in healthcare - a well-designed model of a compliant, safe online medicine system has clear academic and social value.
 
 The strongest justification is accessibility: **making rare and hard-to-find medicines reachable through a nationwide online inventory.** This is a real problem that physical retail cannot solve, and it forms the core thesis of the project.
 
@@ -80,13 +80,13 @@ Stating this scope explicitly is deliberate: MediReach designs for a future regu
 
 The system is organised in four conceptual layers:
 
-**Layer 1 — Marketplace.** Pharmacies register and upload inventory with location and price. Users search for a medicine and see which pharmacies stock it, starting nearby and widening nationally for rare medicines.
+**Layer 1 - Marketplace.** Pharmacies register and upload inventory with location and price. Users search for a medicine and see which pharmacies stock it, starting nearby and widening nationally for rare medicines.
 
-**Layer 2 — Prescription bridge.** A patient receives or uploads a doctor's prescription. Prescribed medicines become a purchasable list. Prescription-only medicines cannot be bought without a valid prescription on file; over-the-counter medicines can.
+**Layer 2 - Prescription bridge.** A patient receives or uploads a doctor's prescription. Prescribed medicines become a purchasable list. Prescription-only medicines cannot be bought without a valid prescription on file; over-the-counter medicines can.
 
-**Layer 3 — AI caution layer.** When a user views or is about to buy a medicine, the AI presents: the generic name and what the medicine treats, standard cautions, interaction warnings against other items in the cart or profile, and duplicate-ingredient alerts. Every AI output is grounded in a curated database (retrieval, not free generation) and ends with a clear notice to follow the doctor's instructions. **The AI informs; the doctor decides.**
+**Layer 3 - AI caution layer.** When a user views or is about to buy a medicine, the AI presents: the generic name and what the medicine treats, standard cautions, interaction warnings against other items in the cart or profile, and duplicate-ingredient alerts. Every AI output is grounded in a curated database (retrieval, not free generation) and ends with a clear notice to follow the doctor's instructions. **The AI informs; the doctor decides.**
 
-**Layer 4 — Roles and trust.** Doctor, pharmacist, patient, and admin, each with their own dashboard and permissions. In a real deployment these would map to BMDC, Pharmacy Council, and DGDA verification — noted here as a design consideration.
+**Layer 4 - Roles and trust.** Doctor, pharmacist, patient, and admin, each with their own dashboard and permissions. In a real deployment these would map to BMDC, Pharmacy Council, and DGDA verification - noted here as a design consideration.
 
 ---
 
@@ -118,7 +118,7 @@ The system is organised in four conceptual layers:
 
 The single most important safety decision in this project: **the AI never initiates a treatment decision. It only annotates a decision a licensed human already made.**
 
-To prevent AI hallucination — a real risk if a language model invents doses or misses interactions — the AI does **not** generate medical facts freely. Instead it retrieves them from a curated medicine database maintained by the admin, and (optionally) uses a language model only to phrase those retrieved facts conversationally. This approach is known as **Retrieval-Augmented Generation (RAG)**: the model answers from controlled, trusted data rather than from open generation.
+To prevent AI hallucination - a real risk if a language model invents doses or misses interactions - the AI does **not** generate medical facts freely. Instead it retrieves them from a curated medicine database maintained by the admin, and (optionally) uses a language model only to phrase those retrieved facts conversationally. This approach is known as **Retrieval-Augmented Generation (RAG)**: the model answers from controlled, trusted data rather than from open generation.
 
 Every AI response ends with: *"This is general information. Follow your doctor's instructions."*
 
@@ -203,16 +203,16 @@ Each module is built, tested, and reviewed before the next begins.
 
 ## 16. Conclusion
 
-MediReach is a forward-looking academic prototype that designs the digital future of medicine access in Bangladesh: making rare medicines reachable, linking doctors' prescriptions to purchases, and adding an AI layer that informs and cautions without ever overriding a doctor. It combines a genuine social problem with a clear, safe, and technically sound design — built on Next.js, TypeScript, Tailwind, and shadcn/ui, with a layered API ready to move to a production database.
+MediReach is a forward-looking academic prototype that designs the digital future of medicine access in Bangladesh: making rare medicines reachable, linking doctors' prescriptions to purchases, and adding an AI layer that informs and cautions without ever overriding a doctor. It combines a genuine social problem with a clear, safe, and technically sound design - built on Next.js, TypeScript, Tailwind, and shadcn/ui, with a layered API ready to move to a production database.
 
 ---
 
 ## References
 
-1. Directorate General of Drug Administration (DGDA), Bangladesh — regulatory authority for medicine under the Drugs Act 1940 and the Drugs (Control) Ordinance 1982.
+1. Directorate General of Drug Administration (DGDA), Bangladesh - regulatory authority for medicine under the Drugs Act 1940 and the Drugs (Control) Ordinance 1982.
 2. Drugs and Cosmetics Act 2023, Bangladesh.
-3. DGDA — Standard Operating Procedure (SOP) for Online Pharmacy.
-4. DGDA — Guideline on the Regulation of Artificial Intelligence and Medical Robotics in Healthcare, Bangladesh.
+3. DGDA - Standard Operating Procedure (SOP) for Online Pharmacy.
+4. DGDA - Guideline on the Regulation of Artificial Intelligence and Medical Robotics in Healthcare, Bangladesh.
 5. National Artificial Intelligence Policy 2024, Bangladesh.
-6. The Business Standard — analysis of Bangladesh's online pharmacy market (online pharmacies holding under one percent of market share).
-7. Pharmacy Council of Bangladesh — pharmacist licensing requirements.
+6. The Business Standard - analysis of Bangladesh's online pharmacy market (online pharmacies holding under one percent of market share).
+7. Pharmacy Council of Bangladesh - pharmacist licensing requirements.

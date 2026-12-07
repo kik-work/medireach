@@ -44,7 +44,20 @@ Copy [.env.example](.env.example) to `.env.local`. Everything is optional for lo
 | `AUTH_SECRET` | Signs the session cookie. **Set it for any shared deployment**; a development fallback is used otherwise. |
 | `ANTHROPIC_API_KEY` | Turns on the plain-language summary in the AI caution panel. Without it the panel shows the retrieval-based cards only. |
 | `CAUTION_MODEL` | Model for that summary. Default `claude-opus-5-5`. |
-| `MEDIREACH_DATA_DIR` | Where the JSON database and uploads live. Default `./.data`. |
+| `MONGODB_URI` | MongoDB connection string. When set, MongoDB stores only what users add, edit or remove (plus uploaded files); the sample data in `src/lib/data` stays the base. Empty = JSON file database. |
+| `MONGODB_DB` | Database name inside the cluster. Default `medireach`. |
+| `MEDIREACH_DATA_DIR` | Where the JSON database and uploads live when `MONGODB_URI` is empty. Default `./.data`. |
+| `CRON_SECRET` | Vercel only: protects `/api/cron/refills`, which Vercel Cron calls once a day (`vercel.json`). |
+
+### Database modes
+
+`GET /api/health` reports the current mode:
+
+- `file` - no `MONGODB_URI`: one JSON file, `.data/db.json`.
+- `mongo` - every API request loads the latest changes from MongoDB and answers only after its own changes are stored.
+- `readonly` - `MONGODB_URI` is set but MongoDB cannot be reached: the last loaded data (or the sample data) is shown, saving answers 503, and a banner says so. MongoDB is tried again after 30 seconds.
+
+In MongoDB, each collection (`medicines`, `pharmacies`, `users`, `accounts`, `orders`, …) holds only changed records, keyed by the app's id. `{ _deleted: true }` marks a removed sample record, `_order` keeps list order, and `uploads` holds files. Deleting a document puts that record back to its sample version.
 
 ## Demo accounts
 

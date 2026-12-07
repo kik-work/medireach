@@ -1,4 +1,4 @@
-# ER Diagram and Data Dictionary — MediReach
+# ER Diagram and Data Dictionary - MediReach
 
 The prototype stores each entity as a collection in `.data/db.json` (types in `src/lib/types.ts`). The diagram is drawn as the relational schema a MySQL deployment would use: embedded objects (medicine review, prescription review, payment) become columns, and arrays (prescription items, order lines) become child tables.
 
@@ -141,6 +141,8 @@ erDiagram
         date nextDate
         bool active
         bool autoOrder
+        string approval
+        date approvalAt
         date lastRunAt
         string lastOrderId FK
         string lastError
@@ -201,7 +203,7 @@ erDiagram
 | INTERACTION | Pair of ingredient names, stored in either order and matched both ways. Curated; doctors add pairs when reviewing a medicine. |
 | PRESCRIPTION | Valid 30 days from issue. Uploaded copies (`uploaded = true`) also need `reviewStatus = approved`. The file is stored at `.data/uploads/<id>`. |
 | ORDER | One per pharmacy per checkout. Payment columns are simulated; full card or wallet numbers are never stored. |
-| REFILL | `autoOrder` off by default. `lastRunAt` limits automatic attempts to one a day. |
+| REFILL | `autoOrder` off by default. `approval` (pending, accepted, declined) is the pharmacy's answer to auto-order; orders are placed only when accepted. `lastRunAt` limits automatic attempts to one a day. |
 | MEDICAL_REPORT | The file is stored at `.data/uploads/<id>`. |
 
 Rare medicines (`MEDICINE.rare`) and nearby search (`PHARMACY.lat/lng`) together support the core objective: finding hard-to-find medicines across the country.

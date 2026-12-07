@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, Clock, LocateFixed, Package, PackageX, Pencil, Pill, Plus, Save, Send, Trash2, Wallet } from "lucide-react";
+import {
+  AlertTriangle, BadgeCheck, CheckCircle2, Clock, Inbox, LocateFixed, MapPin, Package, PackageCheck, PackageX, Pencil, Pill, Plus, Repeat, Save, Send, Store, Trash2, Truck, Wallet, Warehouse,
+} from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,9 +13,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { RxBadge, StatusBadge } from "@/components/shared/status-badge";
+import { MedicineThumb } from "@/components/medicine/medicine-thumb";
 import { useDashboardData } from "@/components/dashboard/data-provider";
-import { confirmAction, EmptyState, Notice, OrdersTable, RxFileLink, selectClass, useFeedback } from "@/components/dashboard/shared";
-import { Welcome } from "@/components/dashboard/welcome";
+import {
+  Callout, confirmAction, EmptyState, FilterTabs, MeterList, Notice, OrdersTable, panelClass, RecentOrders, RefillBadge, RxFileLink, SearchField, SectionHeader, selectClass, TableCard,
+  useFeedback,
+} from "@/components/dashboard/shared";
+import { bannerButton, Welcome, WelcomeChip } from "@/components/dashboard/welcome";
 import { CITIES, formatBDT } from "@/lib/constants";
 import { isPrescriptionValid } from "@/lib/rules";
 import { cn } from "@/lib/utils";
@@ -39,72 +45,132 @@ function StatusNotice({ verified, userStatus, pharmacyStatus }: { verified: bool
       : userStatus !== "verified"
       ? `Your pharmacist account is ${userStatus}. You cannot change stock or fulfil orders. Contact the MediReach admin team.`
       :`Your pharmacy is ${pharmacyStatus ?? "not registered"}. It stays hidden from search and cannot receive orders until an admin verifies its licence.`;
-  return (
-    <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-      <Clock className="mt-0.5 size-4 shrink-0" />
-      <p>{text}</p>
-    </div>
-  );
+  return <Callout tone="warn" icon={Clock}>{text}</Callout>;
 }
 
 export function PharmacistOverview() {
   const d = usePharmacist();
-  if (!d.pharmacy) return <EmptyState>No pharmacy is linked to your account. Contact the admin team.</EmptyState>;
+  if (!d.pharmacy) return <EmptyState icon={Store}>No pharmacy is linked to your account. Contact the admin team.</EmptyState>;
   const open = d.orders.filter((o) => OPEN.includes(o.status));
   const low = d.stock.filter((s) => s.quantity > 0 && s.quantity < LOW_STOCK);
   const out = d.stock.filter((s) => s.quantity === 0);
   const revenue = d.orders.filter((o) => o.status === "delivered").reduce((s, o) => s + o.total, 0);
   const medicine = (id: string) => d.medicines.find((m) => m.id === id);
+  const count = (...statuses: OrderStatus[]) => d.orders.filter((o) => statuses.includes(o.status)).length;
+  const pipeline = [
+    { label: "New", hint: "placed or pre-order", value: count("placed", "pre-order"), icon: Inbox },
+    { label: "Confirmed", hint: "to pack", value: count("confirmed"), icon: CheckCircle2 },
+    { label: "Packed", hint: "out for delivery", value: count("packed"), icon: PackageCheck },
+    { label: "Delivered", hint: "completed", value: count("delivered"), icon: Truck },
+  ];
+  const p = d.pharmacy;
 
   return (
     <div className="space-y-6">
       <Welcome
-        blurb={`${d.pharmacy.name} · ${d.pharmacy.address} · Lic. ${d.pharmacy.licenseNo}`}
-        actions={<Link href="/pharmacist/orders" className={buttonVariants({ variant: "secondary" })}>Open orders</Link>}
+        blurb="Keep stock and prices current, check prescriptions on Rx items and move every order to the door."
+        meta={
+          <>
+            <WelcomeChip><Store className="size-3.5" /> {p.name}</WelcomeChip>
+            <WelcomeChip><MapPin className="size-3.5" /> {p.area ? `${p.area}, ` : ""}{p.city}</WelcomeChip>
+            <WelcomeChip><BadgeCheck className="size-3.5" /> Lic. {p.licenseNo} · <span className="capitalize">{p.status}</span></WelcomeChip>
+          </>
+        }
+        actions={
+          <>
+            <Link href="/pharmacist/orders" className={bannerButton.solid}><Package /> Open orders</Link>
+            <Link href="/pharmacist/inventory" className={bannerButton.ghost}><Warehouse /> Inventory</Link>
+          </>
+        }
       />
-      <StatusNotice verified={d.verified} userStatus={d.me.status} pharmacyStatus={d.pharmacy.status} />
+      <StatusNotice verified={d.verified} userStatus={d.me.status} pharmacyStatus={p.status} />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Medicines listed" value={d.stock.length} icon={Pill} hint={`${out.length} out of stock`} />
-        <StatCard label="Open orders" value={open.length} icon={Package} />
-        <StatCard label="Low stock" value={low.length} icon={PackageX} hint={`under ${LOW_STOCK} units`} />
-        <StatCard label="Delivered revenue" value={formatBDT(revenue)} icon={Wallet} />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <StatCard label="Medicines listed" value={d.stock.length} icon={Pill} href="/pharmacist/inventory" hint={`${out.length} out of stock`} />
+        <StatCard label="Open orders" value={open.length} icon={Package} tone="amber" href="/pharmacist/orders" hint={`${count("placed", "pre-order")} new`} />
+        <StatCard label="Low stock" value={low.length + out.length} icon={PackageX} tone="rose" href="/pharmacist/inventory" hint={`under ${LOW_STOCK} units or out`} />
+        <StatCard label="Delivered revenue" value={formatBDT(revenue)} icon={Wallet} tone="emerald" hint={`${count("delivered")} orders`} />
       </div>
 
-      {low.length + out.length > 0 && (
-        <Card>
-          <CardHeader><CardTitle>Restock soon</CardTitle></CardHeader>
-          <CardContent className="flex flex-wrap gap-2 text-sm">
-            {[...out, ...low].map((s) => (
-              <Link key={s.medicineId} href="/pharmacist/inventory" className="rounded-full border px-3 py-1 hover:bg-muted">
-                {medicine(s.medicineId)?.brand} <span className={cn(s.quantity === 0 ? "text-destructive" : "text-amber-600")}>{s.quantity === 0 ? "out" : `${s.quantity} left`}</span>
-              </Link>
-            ))}
-          </CardContent>
-        </Card>
-      )}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0 space-y-6">
+          <section>
+            <SectionHeader title="Order pipeline" icon={Package} href="/pharmacist/orders" linkLabel="Manage orders" />
+            <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {pipeline.map((s, i) => (
+                <li key={s.label} className={cn(panelClass, "p-3.5 sm:p-4", i === 0 && s.value > 0 && "ring-2 ring-amber-400/70")}>
+                  <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                    <s.icon className={cn("size-4", i === 0 && s.value > 0 ? "text-amber-600" : "text-primary")} /> {s.label}
+                  </p>
+                  <p className="mt-2 text-2xl font-semibold tabular-nums">{s.value}</p>
+                  <p className="text-xs text-muted-foreground">{s.hint}</p>
+                </li>
+              ))}
+            </ol>
+          </section>
 
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-semibold">Latest orders</h2>
-          <Link href="/pharmacist/orders" className="text-sm text-primary hover:underline">All orders</Link>
+          <section>
+            <SectionHeader title="Latest orders" icon={Inbox} href="/pharmacist/orders" linkLabel="All orders" />
+            <RecentOrders orders={d.orders.slice(0, 5)} show={{ patient: true }} empty="No orders yet. Orders appear here as soon as a patient buys from you." />
+          </section>
         </div>
-        <OrdersTable orders={d.orders.slice(0, 5)} show={{ patient: true }} />
-      </section>
+
+        <section className="min-w-0">
+          <SectionHeader title="Restock soon" icon={PackageX} count={low.length + out.length} href="/pharmacist/inventory" linkLabel="Inventory" />
+          {low.length + out.length === 0 ? (
+            <EmptyState icon={CheckCircle2}>Stock levels look healthy. Nothing is under {LOW_STOCK} units.</EmptyState>
+          ) : (
+            <div className={cn(panelClass, "p-4")}>
+              <MeterList
+                label={`Units left, against the low-stock mark of ${LOW_STOCK}`}
+                rows={[...out, ...low].slice(0, 8).map((s) => ({
+                  key: s.medicineId,
+                  label: (
+                    <span className="flex min-w-0 items-center gap-2">
+                      <MedicineThumb medicine={medicine(s.medicineId)} className="size-6 rounded-md" px={24} />
+                      <span className="truncate">{medicine(s.medicineId)?.brand ?? "Removed medicine"}</span>
+                    </span>
+                  ),
+                  value: s.quantity,
+                  max: LOW_STOCK,
+                  figure: s.quantity === 0 ? "Out of stock" : `${s.quantity} left`,
+                  tone: s.quantity === 0 ? "danger" : "warn",
+                }))}
+              />
+              {low.length + out.length > 8 && <p className="mt-3 text-xs text-muted-foreground">+{low.length + out.length - 8} more in your inventory</p>}
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
 
-function StockRow({ item, name, sub, onSave, onRemove }: { item: StockItem; name: string; sub: string; onSave: (qty: number, price: number) => void; onRemove: () => void }) {
+function StockRow({ item, medicine, name, sub, onSave, onRemove }: { item: StockItem; medicine: Medicine; name: string; sub: string; onSave: (qty: number, price: number) => void; onRemove: () => void }) {
   const [qty, setQty] = useState(String(item.quantity));
   const [price, setPrice] = useState(String(item.price));
   const dirty = Number(qty) !== item.quantity || Number(price) !== item.price;
   const invalid = !(Number(qty) >= 0) || !(Number(price) >= 0) || qty === "" || price === "";
   return (
     <TableRow>
-      <TableCell className="font-medium">{name}<div className="text-xs font-normal text-muted-foreground">{sub}</div></TableCell>
-      <TableCell><Input type="number" min={0} value={qty} onChange={(e) => setQty(e.target.value)} className="h-9 w-24" aria-label={`Quantity of ${name}`} /></TableCell>
-      <TableCell><Input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} className="h-9 w-24" aria-label={`Price of ${name}`} /></TableCell>
+      <TableCell data-primary className="font-medium">
+        <div className="flex items-center gap-3 text-left">
+          <MedicineThumb medicine={medicine} className="size-10" />
+          <div className="min-w-0">
+            <span className="flex flex-wrap items-center gap-2">
+              {name}
+              {item.quantity === 0 ? (
+                <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-medium text-red-800 dark:bg-red-950 dark:text-red-300">Out of stock</span>
+              ) : item.quantity < LOW_STOCK ? (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">Low</span>
+              ) : null}
+            </span>
+            <div className="text-xs font-normal text-muted-foreground">{sub}</div>
+          </div>
+        </div>
+      </TableCell>
+      <TableCell data-label="Quantity"><Input type="number" min={0} value={qty} onChange={(e) => setQty(e.target.value)} className="h-9 w-24" aria-label={`Quantity of ${name}`} /></TableCell>
+      <TableCell data-label="Price (৳)"><Input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} className="h-9 w-24" aria-label={`Price of ${name}`} /></TableCell>
       <TableCell className="text-right">
         <div className="flex justify-end gap-2">
           <Button size="sm" disabled={!dirty || invalid} onClick={() => onSave(Number(qty), Number(price))}><Save /> Save</Button>
@@ -141,7 +207,7 @@ function ProposalForm({ medicine, onDone, onCancel }: { medicine?: Medicine; onD
 
   return (
     <form onSubmit={onSubmit} className="space-y-3" noValidate>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5"><Label htmlFor="pm-brand">Brand</Label><Input id="pm-brand" name="brand" defaultValue={medicine?.brand} required /></div>
         <div className="space-y-1.5"><Label htmlFor="pm-generic">Generic</Label><Input id="pm-generic" name="generic" defaultValue={medicine?.generic} required /></div>
         <div className="space-y-1.5"><Label htmlFor="pm-strength">Strength</Label><Input id="pm-strength" name="strength" placeholder="500 mg" defaultValue={medicine?.strength} required /></div>
@@ -176,7 +242,7 @@ export function PharmacistInventory() {
   const [qty, setQty] = useState("");
   const [price, setPrice] = useState("");
 
-  if (!d.pharmacy) return <EmptyState>No pharmacy is linked to your account.</EmptyState>;
+  if (!d.pharmacy) return <EmptyState icon={Store}>No pharmacy is linked to your account.</EmptyState>;
 
   const listed = new Set(d.stock.map((s) => s.medicineId));
   const unlisted = d.medicines.filter((m) => !listed.has(m.id));
@@ -196,19 +262,25 @@ export function PharmacistInventory() {
 
   return (
     <>
-      <PageHeader title="Inventory" description="Quantity and price shown to customers. Quantity 0 hides you from availability for that medicine." />
+      <PageHeader
+        title="Inventory"
+        description="Quantity and price shown to customers. Quantity 0 hides you from availability for that medicine."
+        actions={<a href="#add-listing" className={cn(buttonVariants(), "xl:hidden")}><Plus /> Add listing</a>}
+      />
       <div className="space-y-4">
         <StatusNotice verified={d.verified} userStatus={d.me.status} pharmacyStatus={d.pharmacy.status} />
         {node}
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="space-y-3">
-            <Input className="h-10 max-w-sm" placeholder="Search your listings…" aria-label="Search inventory" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <div className="min-w-0 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <SearchField value={query} onChange={setQuery} placeholder="Search your listings…" label="Search inventory" />
+              <p className="text-xs text-muted-foreground">{rows.length} of {d.stock.length} listings</p>
+            </div>
             {rows.length === 0 ? (
-              <EmptyState>{d.stock.length === 0 ? "No medicines listed yet. Add your first listing." : `No listing matches “${query}”.`}</EmptyState>
+              <EmptyState icon={Warehouse}>{d.stock.length === 0 ? "No medicines listed yet. Add your first listing." : `No listing matches “${query}”.`}</EmptyState>
             ) : (
-              <Card>
-                <CardContent>
-                  <Table>
+              <TableCard>
+                  <Table className="table-stack">
                     <TableHeader>
                       <TableRow><TableHead>Medicine</TableHead><TableHead>Quantity</TableHead><TableHead>Price (৳)</TableHead><TableHead className="text-right">Actions</TableHead></TableRow>
                     </TableHeader>
@@ -217,6 +289,7 @@ export function PharmacistInventory() {
                         <StockRow
                           key={`${s.medicineId}:${s.quantity}:${s.price}`}
                           item={s}
+                          medicine={m}
                           name={`${m.brand} ${m.strength}`}
                           sub={`${m.generic}${m.rx ? " · Rx" : ""}${m.rare ? " · rare" : ""}`}
                           onSave={(quantity, newPrice) => done(d.run("POST", "/api/stock", { medicineId: m.id, quantity, price: newPrice }), `${m.brand} updated.`)}
@@ -225,57 +298,66 @@ export function PharmacistInventory() {
                       ))}
                     </TableBody>
                   </Table>
-                </CardContent>
-              </Card>
+              </TableCard>
             )}
 
             {d.pendingMedicines.length > 0 && (
-              <section className="space-y-2 pt-3">
-                <h2 className="font-semibold">Your proposed medicines</h2>
-                <Card>
-                  <CardContent>
-                    <Table>
+              <section className="pt-3">
+                <SectionHeader title="Your proposed medicines" icon={Send} count={d.pendingMedicines.length} />
+                <TableCard>
+                    <Table className="table-stack">
                       <TableHeader>
                         <TableRow><TableHead>Medicine</TableHead><TableHead>Status</TableHead><TableHead>Doctor&apos;s note</TableHead><TableHead className="text-right">Actions</TableHead></TableRow>
                       </TableHeader>
                       <TableBody>
                         {d.pendingMedicines.map((m) => (
                           <TableRow key={m.id} className={editing?.id === m.id ? "bg-muted/50" : undefined}>
-                            <TableCell className="font-medium">
-                              {m.brand} {m.strength}
-                              <div className="space-x-1 text-xs font-normal text-muted-foreground">{m.generic} · {m.form} <RxBadge rx={m.rx} /></div>
+                            <TableCell data-primary className="font-medium">
+                              <div className="flex items-center gap-3 text-left">
+                                <MedicineThumb medicine={m} className="size-10" />
+                                <div className="min-w-0">
+                                  {m.brand} {m.strength}
+                                  <div className="space-x-1 text-xs font-normal text-muted-foreground">{m.generic} · {m.form} <RxBadge rx={m.rx} /></div>
+                                </div>
+                              </div>
                             </TableCell>
-                            <TableCell><StatusBadge status={m.review?.status ?? "pending"} /></TableCell>
-                            <TableCell className="max-w-64 whitespace-normal text-sm text-muted-foreground">
+                            <TableCell data-label="Status"><StatusBadge status={m.review?.status ?? "pending"} /></TableCell>
+                            <TableCell data-label="Doctor's note" className="max-w-64 whitespace-normal text-sm text-muted-foreground max-md:max-w-none">
                               {m.review?.status === "rejected" ? m.review.note : "Waiting for a verified doctor. It cannot be stocked until approved."}
                             </TableCell>
                             <TableCell className="text-right">
-                              {m.review?.status === "rejected" && <Button size="sm" variant="outline" onClick={() => setEditing(m)}><Pencil /> Fix &amp; resend</Button>}
+                              {m.review?.status === "rejected" && (
+                                <Button size="sm" variant="outline" onClick={() => { setEditing(m); setTimeout(() => document.getElementById("propose")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }}>
+                                  <Pencil /> Fix &amp; resend
+                                </Button>
+                              )}
                             </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
                     </Table>
-                  </CardContent>
-                </Card>
+                </TableCard>
               </section>
             )}
           </div>
 
           <div className="space-y-6">
-            <Card className="h-fit">
+            <Card id="add-listing" className="h-fit scroll-mt-20">
               <CardHeader><CardTitle className="flex items-center gap-2"><Plus className="size-4 text-primary" /> Add listing</CardTitle></CardHeader>
               <CardContent>
                 <form onSubmit={add} className="space-y-3" noValidate>
                   <div className="space-y-1.5">
                     <Label htmlFor="st-med">Medicine</Label>
-                    <select
-                      id="st-med" className={selectClass} value={medicineId}
-                      onChange={(e) => { setMedicineId(e.target.value); setPrice(String(d.medicines.find((m) => m.id === e.target.value)?.price ?? "")); }}
-                    >
-                      <option value="">{unlisted.length ? "Select medicine…" : "Everything is already listed"}</option>
-                      {unlisted.map((m) => <option key={m.id} value={m.id}>{m.brand} {m.strength} — {m.generic}</option>)}
-                    </select>
+                    <div className="flex items-center gap-2">
+                      <MedicineThumb medicine={d.medicines.find((m) => m.id === medicineId)} className="size-10" />
+                      <select
+                        id="st-med" className={selectClass} value={medicineId}
+                        onChange={(e) => { setMedicineId(e.target.value); setPrice(String(d.medicines.find((m) => m.id === e.target.value)?.price ?? "")); }}
+                      >
+                        <option value="">{unlisted.length ? "Select medicine…" : "Everything is already listed"}</option>
+                        {unlisted.map((m) => <option key={m.id} value={m.id}>{m.brand} {m.strength} - {m.generic}</option>)}
+                      </select>
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5"><Label htmlFor="st-qty">Quantity</Label><Input id="st-qty" type="number" min={0} className="h-10" value={qty} onChange={(e) => setQty(e.target.value)} /></div>
@@ -286,7 +368,7 @@ export function PharmacistInventory() {
               </CardContent>
             </Card>
 
-            <Card className="h-fit">
+            <Card id="propose" className="h-fit scroll-mt-20">
               <CardHeader><CardTitle className="flex items-center gap-2"><Pill className="size-4 text-primary" /> {editing ? `Fix ${editing.brand}` : "Medicine not listed?"}</CardTitle></CardHeader>
               <CardContent className="space-y-3">
                 {d.me.status !== "verified" ? (
@@ -327,6 +409,78 @@ const FILTERS = [
   { key: "all", label: "All" },
 ] as const;
 
+/**
+ * Patients' requests for automatic refill orders from this pharmacy. Accepting one means its order is
+ * placed on each due date and lands in the order queue below, where it is confirmed like any other.
+ */
+function RefillRequests() {
+  const d = usePharmacist();
+  const { done, node } = useFeedback();
+  if (d.refills.length === 0) return null;
+  // New requests first, then ongoing refills by next date.
+  const rows = [...d.refills].sort((a, b) => Number(a.approval === "accepted") - Number(b.approval === "accepted") || a.nextDate.localeCompare(b.nextDate));
+  const waiting = d.refills.filter((r) => r.approval !== "accepted").length;
+  const decide = (id: string, decision: "accepted" | "declined", text: string) => done(d.run("PATCH", `/api/refills/${id}/approval`, { decision }), text);
+
+  return (
+    <section className="space-y-3">
+      <SectionHeader title="Auto-refill subscriptions" icon={Repeat} count={d.refills.length} />
+      {waiting > 0 && (
+        <Callout tone="warn" icon={Repeat} title={`${waiting} new auto-refill request${waiting === 1 ? "" : "s"}`}>
+          Accept to have the order placed with you on each due date, cash on delivery. You still confirm, pack and deliver every order.
+        </Callout>
+      )}
+      {node}
+      <ul className={cn(panelClass, "divide-y")}>
+        {rows.map((r) => {
+          const m = d.medicines.find((x) => x.id === r.medicineId);
+          const patient = d.users.find((u) => u.id === r.patientId)?.name ?? "Patient";
+          const name = m ? `${m.brand} ${m.strength}` : "Removed medicine";
+          const accepted = r.approval === "accepted";
+          return (
+            <li key={r.id} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <MedicineThumb medicine={m} />
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+                    {name} ×{r.quantity}
+                    {m?.rx && <RxBadge rx />}
+                    <RefillBadge refill={r} party="pharmacy" />
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {patient} · every {r.everyDays} days · {accepted ? `next order ${r.nextDate}` : `first due ${r.nextDate}`}
+                    {accepted && r.approvalAt && ` · accepted ${r.approvalAt}`}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                {accepted ? (
+                  <Button
+                    size="sm" variant="outline" disabled={!d.verified}
+                    onClick={() => confirmAction(`Stop automatic orders of ${name} for ${patient}? They will have to order each refill themselves.`) && decide(r.id, "declined", "Auto-refill stopped.")}
+                  >
+                    Stop
+                  </Button>
+                ) : (
+                  <>
+                    <Button size="sm" disabled={!d.verified} onClick={() => decide(r.id, "accepted", `Accepted. ${name} for ${patient} is now an ongoing refill.`)}>Accept</Button>
+                    <Button
+                      size="sm" variant="destructive" disabled={!d.verified}
+                      onClick={() => confirmAction(`Decline automatic orders of ${name} for ${patient}?`) && decide(r.id, "declined", "Request declined.")}
+                    >
+                      Decline
+                    </Button>
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function PharmacistOrders() {
   const d = usePharmacist();
   const { done, node } = useFeedback();
@@ -358,16 +512,18 @@ export function PharmacistOrders() {
       <div className="space-y-4">
         <StatusNotice verified={d.verified} userStatus={d.me.status} pharmacyStatus={d.pharmacy?.status} />
         {node}
-        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Order filter">
-          {FILTERS.map((f) => (
-            <button
-              key={f.key} role="tab" aria-selected={filter === f.key} onClick={() => setFilter(f.key)}
-              className={cn("rounded-full border px-3 py-1 text-sm", filter === f.key ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}
-            >
-              {f.label} <span className="opacity-70">{d.orders.filter((o) => (f.key === "all" ? true : f.key === "open" ? OPEN.includes(o.status) : o.status === f.key)).length}</span>
-            </button>
-          ))}
-        </div>
+        <RefillRequests />
+        {d.refills.length > 0 && <SectionHeader title="Orders" icon={Package} count={d.orders.length} />}
+        <FilterTabs
+          label="Order filter"
+          value={filter}
+          onChange={setFilter}
+          items={FILTERS.map((f) => ({
+            key: f.key,
+            label: f.label,
+            count: d.orders.filter((o) => (f.key === "all" ? true : f.key === "open" ? OPEN.includes(o.status) : o.status === f.key)).length,
+          }))}
+        />
         <OrdersTable
           orders={shown}
           show={{ patient: true }}
@@ -399,7 +555,7 @@ export function PharmacistProfile() {
   }));
   const [busy, setBusy] = useState(false);
   const [locating, setLocating] = useState(false);
-  if (!p) return <EmptyState>No pharmacy is linked to your account.</EmptyState>;
+  if (!p) return <EmptyState icon={Store}>No pharmacy is linked to your account.</EmptyState>;
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
 

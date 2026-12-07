@@ -2,7 +2,9 @@
 
 import { Fragment, useState } from "react";
 import Link from "next/link";
-import { BadgeCheck, ChevronDown, ChevronRight, Package, Pencil, Pill, Sparkles, Store, Trash2, Users, Wallet, X } from "lucide-react";
+import {
+  BadgeCheck, ChevronDown, ChevronRight, FileText, Package, Pencil, Pill, Plus, ShieldCheck, Sparkles, Stethoscope, Store, Trash2, UserRound, Users, Wallet, X,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,12 +14,18 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { RxBadge, StatusBadge } from "@/components/shared/status-badge";
+import { MedicineThumb } from "@/components/medicine/medicine-thumb";
 import { useDashboardData } from "@/components/dashboard/data-provider";
-import { confirmAction, EmptyState, Notice, OrdersTable, RxFileLink, selectClass, useFeedback } from "@/components/dashboard/shared";
-import { Welcome } from "@/components/dashboard/welcome";
+import {
+  confirmAction, EmptyState, MeterList, Notice, OrdersTable, panelClass, RecentOrders, RxFileLink, SearchField, SectionHeader, selectClass, TableCard, useFeedback,
+} from "@/components/dashboard/shared";
+import { bannerButton, Welcome, WelcomeChip } from "@/components/dashboard/welcome";
 import { CITIES, formatBDT } from "@/lib/constants";
 import { isMedicineLive } from "@/lib/rules";
-import type { Medicine, Pharmacy, VerificationStatus } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import type { Medicine, OrderStatus, Pharmacy, VerificationStatus } from "@/lib/types";
+
+const ORDER_STATUS_ORDER: OrderStatus[] = ["placed", "pre-order", "confirmed", "packed", "delivered", "cancelled"];
 
 function Decision({ onDecide }: { onDecide: (s: VerificationStatus) => void }) {
   return (
@@ -45,47 +53,92 @@ export function AdminOverview() {
   const liveMedicines = d.medicines.filter(isMedicineLive);
   const awaiting = d.medicines.filter((m) => m.review?.status === "pending");
 
+  const queue = [
+    { label: "Doctors & pharmacists", hint: "Registration check", count: pendingPeople, icon: Stethoscope, href: "/admin/verifications" },
+    { label: "Pharmacy licences", hint: "Licence check", count: pendingPharmacies, icon: Store, href: "/admin/verifications" },
+    { label: "Uploaded prescriptions", hint: "Compare the file with the medicines", count: pendingRx, icon: FileText, href: "/admin/verifications" },
+    { label: "Medicines awaiting a doctor", hint: "Live after a verified doctor approves", count: awaiting.length, icon: Pill, href: "/admin/medicines" },
+  ];
+  const byStatus = ORDER_STATUS_ORDER.map((s) => ({ status: s, n: d.orders.filter((o) => o.status === s).length })).filter((r) => r.n > 0);
+
   return (
     <div className="space-y-6">
-      <Welcome blurb="Verify doctors and pharmacies, manage the medicine database and keep orders in check." />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Live medicines" value={liveMedicines.length} icon={Pill} hint={awaiting.length ? `${awaiting.length} awaiting doctor review` : `${liveMedicines.filter((m) => m.rare).length} rare`} />
-        <StatCard label="Verified pharmacies" value={d.pharmacies.filter((p) => p.status === "verified").length} icon={Store} />
-        <StatCard label="Verified doctors" value={d.users.filter((u) => u.role === "doctor" && u.status === "verified").length} icon={Users} />
-        <StatCard label="Patients" value={d.users.filter((u) => u.role === "patient").length} icon={Users} />
-        <StatCard label="Orders" value={d.orders.length} icon={Package} />
-        <StatCard label="Order value" value={formatBDT(live.reduce((s, o) => s + o.total, 0))} icon={Wallet} hint="excludes cancelled" />
-        <StatCard label="Pending verifications" value={pending} icon={BadgeCheck} />
+      <Welcome
+        blurb="Verify doctors and pharmacies, manage the medicine database and keep orders in check."
+        meta={
+          <>
+            <WelcomeChip><BadgeCheck className="size-3.5" /> {pending + awaiting.length === 0 ? "Review queue is clear" : `${pending + awaiting.length} waiting for review`}</WelcomeChip>
+            <WelcomeChip><Sparkles className="size-3.5" /> {d.interactionCount} caution rules</WelcomeChip>
+          </>
+        }
+        actions={
+          <>
+            <Link href="/admin/verifications" className={bannerButton.solid}><ShieldCheck /> Review queue</Link>
+            <Link href="/admin/medicines" className={bannerButton.ghost}><Pill /> Medicine database</Link>
+          </>
+        }
+      />
+
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <StatCard label="Pending verifications" value={pending} icon={BadgeCheck} tone="amber" href="/admin/verifications" hint={pending ? "Waiting for you" : "All reviewed"} />
+        <StatCard label="Live medicines" value={liveMedicines.length} icon={Pill} href="/admin/medicines" hint={awaiting.length ? `${awaiting.length} awaiting doctor review` : `${liveMedicines.filter((m) => m.rare).length} rare`} />
+        <StatCard label="Orders" value={d.orders.length} icon={Package} tone="sky" href="/admin/orders" hint={`${d.orders.length - live.length} cancelled`} />
+        <StatCard label="Order value" value={formatBDT(live.reduce((s, o) => s + o.total, 0))} icon={Wallet} tone="emerald" hint="excludes cancelled" />
+        <StatCard label="Verified pharmacies" value={d.pharmacies.filter((p) => p.status === "verified").length} icon={Store} tone="violet" href="/admin/pharmacies" hint={`${d.pharmacies.length} registered`} />
+        <StatCard label="Verified doctors" value={d.users.filter((u) => u.role === "doctor" && u.status === "verified").length} icon={Stethoscope} tone="sky" hint={`${d.users.filter((u) => u.role === "doctor").length} registered`} />
+        <StatCard label="Patients" value={d.users.filter((u) => u.role === "patient").length} icon={Users} tone="rose" />
         <StatCard label="Caution rules" value={`${d.interactionCount} pairs`} icon={Sparkles} hint="interaction table" />
       </div>
 
-      <Card>
-        <CardHeader><CardTitle>Needs attention</CardTitle></CardHeader>
-        <CardContent className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          <p>
-            {pending === 0
-              ? "Nothing is waiting for review."
-              : `Waiting for review: ${pendingPeople} doctor / pharmacist, ${pendingPharmacies} pharmacy, ${pendingRx} uploaded prescription${pendingRx === 1 ? "" : "s"}.`}
-          </p>
-          <Link href="/admin/verifications" className={buttonVariants({ size: "sm" })}>Review</Link>
-        </CardContent>
-        <CardContent className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-sm">
-          <p>
-            {awaiting.length === 0
-              ? "No medicine is waiting for a doctor."
-              : `${awaiting.length} medicine${awaiting.length === 1 ? " is" : "s are"} waiting for a verified doctor. ${awaiting.length === 1 ? "It goes" : "They go"} live after approval.`}
-          </p>
-          <Link href="/admin/medicines" className={buttonVariants({ size: "sm", variant: "outline" })}>Medicine database</Link>
-        </CardContent>
-      </Card>
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <section className="min-w-0">
+          <SectionHeader title="Latest orders" icon={Package} href="/admin/orders" linkLabel="All orders" />
+          <RecentOrders orders={d.orders.slice(0, 6)} show={{ patient: true, pharmacy: true }} />
+        </section>
 
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-semibold">Latest orders</h2>
-          <Link href="/admin/orders" className="text-sm text-primary hover:underline">All orders</Link>
+        <div className="min-w-0 space-y-6">
+          <section>
+            <SectionHeader title="Needs attention" icon={BadgeCheck} count={pending + awaiting.length} />
+            <ul className={cn(panelClass, "divide-y")}>
+              {queue.map((q) => (
+                <li key={q.label}>
+                  <Link href={q.href} className="flex items-center gap-3 px-4 py-3 transition hover:bg-muted/50">
+                    <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", q.count ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-muted text-muted-foreground")}>
+                      <q.icon className="size-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{q.label}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{q.count ? q.hint : "Nothing waiting"}</span>
+                    </span>
+                    <span className={cn("text-lg font-semibold tabular-nums", !q.count && "text-muted-foreground")}>{q.count}</span>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section>
+            <SectionHeader title="Orders by status" icon={Package} />
+            {byStatus.length === 0 ? (
+              <EmptyState icon={Package}>No orders yet.</EmptyState>
+            ) : (
+              <div className={cn(panelClass, "p-4")}>
+                <MeterList
+                  label="Share of all orders in each status"
+                  rows={byStatus.map(({ status, n }) => ({
+                    key: status,
+                    label: <span className="capitalize">{status}</span>,
+                    value: n,
+                    max: d.orders.length,
+                    figure: `${n} · ${Math.round((n / d.orders.length) * 100)}%`,
+                  }))}
+                />
+              </div>
+            )}
+          </section>
         </div>
-        <OrdersTable orders={d.orders.slice(0, 4)} show={{ patient: true, pharmacy: true }} />
-      </section>
+      </div>
     </div>
   );
 }
@@ -109,30 +162,36 @@ function UploadedPrescriptions() {
 
   return (
     <section>
-      <h2 className="mb-3 font-semibold">Uploaded prescriptions</h2>
+      <SectionHeader title="Uploaded prescriptions" icon={FileText} count={pending.length} />
       <div className="space-y-3">
         {node}
         {pending.length === 0 ? (
-          <EmptyState>No uploaded prescription is waiting for review.</EmptyState>
+          <EmptyState icon={FileText}>No uploaded prescription is waiting for review.</EmptyState>
         ) : (
-          <Card>
-            <CardContent>
-              <Table>
+          <TableCard>
+              <Table className="table-stack">
                 <TableHeader>
                   <TableRow><TableHead>Prescription</TableHead><TableHead>Patient</TableHead><TableHead>Medicines listed</TableHead><TableHead>File</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
                 </TableHeader>
                 <TableBody>
                   {pending.map((rx) => (
                     <TableRow key={rx.id}>
-                      <TableCell className="font-medium">{rx.id}<div className="text-xs font-normal text-muted-foreground">{rx.doctorName || "Doctor not given"} · {rx.issuedAt}</div></TableCell>
-                      <TableCell>{name(rx.patientId)}</TableCell>
-                      <TableCell className="text-xs">
-                        {rx.items.map((i) => {
-                          const m = medicine(i.medicineId);
-                          return <div key={i.medicineId}>{m ? `${m.brand} ${m.strength}` : "Removed medicine"}{m?.rx ? " (Rx)" : ""} · {i.dose}</div>;
-                        })}
+                      <TableCell data-primary className="font-medium">{rx.id}<div className="text-xs font-normal text-muted-foreground">{rx.doctorName || "Doctor not given"} · {rx.issuedAt}</div></TableCell>
+                      <TableCell data-label="Patient">{name(rx.patientId)}</TableCell>
+                      <TableCell data-label="Medicines" className="text-xs">
+                        <div className="space-y-1.5">
+                          {rx.items.map((i) => {
+                            const m = medicine(i.medicineId);
+                            return (
+                              <div key={i.medicineId} className="flex items-center gap-2 max-md:justify-end">
+                                <MedicineThumb medicine={m} className="size-7 rounded-md" px={28} />
+                                <span>{m ? `${m.brand} ${m.strength}` : "Removed medicine"}{m?.rx ? " (Rx)" : ""} · {i.dose}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </TableCell>
-                      <TableCell className="text-xs">{rx.fileType ? <RxFileLink rx={rx} /> : <span className="text-muted-foreground">No file stored</span>}</TableCell>
+                      <TableCell data-label="File" className="text-xs">{rx.fileType ? <RxFileLink rx={rx} /> : <span className="text-muted-foreground">No file stored</span>}</TableCell>
                       <TableCell>
                         <div className="flex justify-end gap-2">
                           <Button size="sm" disabled={!rx.fileType} onClick={() => decide(rx.id, "approve")}>Approve</Button>
@@ -143,8 +202,7 @@ function UploadedPrescriptions() {
                   ))}
                 </TableBody>
               </Table>
-            </CardContent>
-          </Card>
+          </TableCard>
         )}
       </div>
     </section>
@@ -169,21 +227,20 @@ export function AdminVerifications() {
       <div className="space-y-8">
         {node}
         <section>
-          <h2 className="mb-3 font-semibold">Doctors &amp; pharmacists</h2>
-          <Card>
-            <CardContent>
-              <Table>
+          <SectionHeader title="Doctors & pharmacists" icon={Stethoscope} count={people.length} />
+          <TableCard>
+              <Table className="table-stack">
                 <TableHeader>
                   <TableRow><TableHead>Name</TableHead><TableHead>Role</TableHead><TableHead>Reg. no.</TableHead><TableHead>Pharmacy</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
                 </TableHeader>
                 <TableBody>
                   {people.map((u) => (
                     <TableRow key={u.id}>
-                      <TableCell className="font-medium">{u.name}<div className="text-xs font-normal text-muted-foreground">{u.identifier}</div></TableCell>
-                      <TableCell className="capitalize">{u.role}</TableCell>
-                      <TableCell>{u.registrationNo ?? "—"}</TableCell>
-                      <TableCell>{u.pharmacyId ? d.pharmacies.find((p) => p.id === u.pharmacyId)?.name : "—"}</TableCell>
-                      <TableCell><StatusBadge status={u.status} /></TableCell>
+                      <TableCell data-primary className="font-medium">{u.name}<div className="text-xs font-normal text-muted-foreground">{u.identifier}</div></TableCell>
+                      <TableCell data-label="Role" className="capitalize">{u.role}</TableCell>
+                      <TableCell data-label="Reg. no.">{u.registrationNo ?? "-"}</TableCell>
+                      <TableCell data-label="Pharmacy">{u.pharmacyId ? d.pharmacies.find((p) => p.id === u.pharmacyId)?.name : "-"}</TableCell>
+                      <TableCell data-label="Status"><StatusBadge status={u.status} /></TableCell>
                       <TableCell>
                         {u.status === "pending"
                           ? <Decision onDecide={(s) => setUser(u.id, s, u.name)} />
@@ -193,27 +250,25 @@ export function AdminVerifications() {
                   ))}
                 </TableBody>
               </Table>
-            </CardContent>
-          </Card>
+          </TableCard>
         </section>
 
         <section>
-          <h2 className="mb-3 font-semibold">Pharmacy licences</h2>
+          <SectionHeader title="Pharmacy licences" icon={Store} count={pharmacies.length} />
           {pharmacies.length === 0 ? (
-            <EmptyState>No pharmacy is waiting for review.</EmptyState>
+            <EmptyState icon={Store}>No pharmacy is waiting for review.</EmptyState>
           ) : (
-            <Card>
-              <CardContent>
-                <Table>
+            <TableCard>
+                <Table className="table-stack">
                   <TableHeader>
                     <TableRow><TableHead>Pharmacy</TableHead><TableHead>Licence</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
                   </TableHeader>
                   <TableBody>
                     {pharmacies.map((p) => (
                       <TableRow key={p.id}>
-                        <TableCell className="font-medium">{p.name}<div className="text-xs font-normal text-muted-foreground">{p.area ? `${p.area}, ` : ""}{p.city}</div></TableCell>
-                        <TableCell>{p.licenseNo}</TableCell>
-                        <TableCell><StatusBadge status={p.status} /></TableCell>
+                        <TableCell data-primary className="font-medium">{p.name}<div className="text-xs font-normal text-muted-foreground">{p.area ? `${p.area}, ` : ""}{p.city}</div></TableCell>
+                        <TableCell data-label="Licence">{p.licenseNo}</TableCell>
+                        <TableCell data-label="Status"><StatusBadge status={p.status} /></TableCell>
                         <TableCell>
                           {p.status === "pending"
                             ? <Decision onDecide={(s) => setPharmacy(p, s)} />
@@ -223,35 +278,32 @@ export function AdminVerifications() {
                     ))}
                   </TableBody>
                 </Table>
-              </CardContent>
-            </Card>
+            </TableCard>
           )}
         </section>
 
         <UploadedPrescriptions />
 
         <section>
-          <h2 className="mb-3 font-semibold">Patients</h2>
-          <Card>
-            <CardContent>
-              <Table>
+          <SectionHeader title="Patients" icon={UserRound} count={patients.length} />
+          <TableCard>
+              <Table className="table-stack">
                 <TableHeader>
                   <TableRow><TableHead>Name</TableHead><TableHead>City</TableHead><TableHead>Orders</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
                 </TableHeader>
                 <TableBody>
                   {patients.map((u) => (
                     <TableRow key={u.id}>
-                      <TableCell className="font-medium">{u.name}<div className="text-xs font-normal text-muted-foreground">{u.identifier}</div></TableCell>
-                      <TableCell>{u.city}</TableCell>
-                      <TableCell>{d.orders.filter((o) => o.patientId === u.id).length}</TableCell>
-                      <TableCell><StatusBadge status={u.status} /></TableCell>
+                      <TableCell data-primary className="font-medium">{u.name}<div className="text-xs font-normal text-muted-foreground">{u.identifier}</div></TableCell>
+                      <TableCell data-label="City">{u.city}</TableCell>
+                      <TableCell data-label="Orders" className="tabular-nums">{d.orders.filter((o) => o.patientId === u.id).length}</TableCell>
+                      <TableCell data-label="Status"><StatusBadge status={u.status} /></TableCell>
                       <TableCell><div className="flex justify-end"><SuspendToggle status={u.status} onDecide={(s) => setUser(u.id, s, u.name)} /></div></TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
-            </CardContent>
-          </Card>
+          </TableCard>
         </section>
       </div>
     </>
@@ -299,30 +351,33 @@ export function AdminPharmacies() {
       <PageHeader title="Pharmacies" description="Moderate pharmacies and their listings. Suspended pharmacies are removed from availability and cannot receive orders." />
       <div className="space-y-4">
         {node}
-        <Card>
-          <CardContent>
-            <Table>
+        <TableCard>
+            <Table className="table-stack">
               <TableHeader>
-                <TableRow><TableHead /><TableHead>Pharmacy</TableHead><TableHead>City</TableHead><TableHead>Listings</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
+                <TableRow><TableHead><span className="sr-only">Details</span></TableHead><TableHead>Pharmacy</TableHead><TableHead>City</TableHead><TableHead>Listings</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
               </TableHeader>
               <TableBody>
                 {d.pharmacies.map((p) => {
                   const listings = d.stock.filter((s) => s.pharmacyId === p.id);
                   const isOpen = open === p.id;
+                  const toggle = () => setOpen(isOpen ? null : p.id);
                   return (
                     <Fragment key={p.id}>
                       <TableRow>
-                        <TableCell className="w-8">
-                          <Button size="icon-sm" variant="ghost" aria-expanded={isOpen} aria-label={`${isOpen ? "Hide" : "Show"} details of ${p.name}`} onClick={() => setOpen(isOpen ? null : p.id)}>
+                        <TableCell data-desktop-only className="w-8">
+                          <Button size="icon-sm" variant="ghost" aria-expanded={isOpen} aria-label={`${isOpen ? "Hide" : "Show"} details of ${p.name}`} onClick={toggle}>
                             {isOpen ? <ChevronDown /> : <ChevronRight />}
                           </Button>
                         </TableCell>
-                        <TableCell className="font-medium">{p.name}<div className="text-xs font-normal text-muted-foreground">{p.licenseNo}</div></TableCell>
-                        <TableCell>{p.city}</TableCell>
-                        <TableCell>{listings.length}</TableCell>
-                        <TableCell><StatusBadge status={p.status} /></TableCell>
+                        <TableCell data-primary className="font-medium">{p.name}<div className="text-xs font-normal text-muted-foreground">{p.licenseNo}</div></TableCell>
+                        <TableCell data-label="City">{p.city}</TableCell>
+                        <TableCell data-label="Listings" className="tabular-nums">{listings.length}</TableCell>
+                        <TableCell data-label="Status"><StatusBadge status={p.status} /></TableCell>
                         <TableCell>
-                          <div className="flex justify-end gap-2">
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <Button size="sm" variant="ghost" className="mr-auto md:hidden" aria-expanded={isOpen} onClick={toggle}>
+                              {isOpen ? <ChevronDown /> : <ChevronRight />} {isOpen ? "Hide details" : "Details"}
+                            </Button>
                             <Button size="sm" variant="outline" onClick={() => { setOpen(p.id); setEditing(p.id); }}><Pencil /> Edit</Button>
                             {p.status === "pending" ? (
                               <Decision onDecide={(s) => done(d.run("PATCH", `/api/pharmacies/${p.id}`, { status: s }), `${p.name} is now ${s}.`)} />
@@ -333,9 +388,8 @@ export function AdminPharmacies() {
                         </TableCell>
                       </TableRow>
                       {isOpen && (
-                        <TableRow>
-                          <TableCell />
-                          <TableCell colSpan={5} className="whitespace-normal bg-muted/30">
+                        <TableRow className="bg-muted/30 hover:bg-muted/30">
+                          <TableCell colSpan={6} className="whitespace-normal md:pl-12">
                             <div className="space-y-4 py-2">
                               {editing === p.id ? (
                                 <PharmacyEditForm pharmacy={p} onDone={() => setEditing(null)} />
@@ -351,7 +405,8 @@ export function AdminPharmacies() {
                                     {listings.map((s) => {
                                       const m = d.medicines.find((x) => x.id === s.medicineId);
                                       return (
-                                        <li key={s.medicineId} className="flex items-center gap-1.5 rounded-full border bg-background py-1 pl-3 pr-1 text-sm">
+                                        <li key={s.medicineId} className="flex items-center gap-1.5 rounded-full border bg-background py-1 pl-1 pr-1 text-sm">
+                                          <MedicineThumb medicine={m} className="size-6 rounded-full" px={24} />
                                           {m?.brand ?? "Removed"} · {s.quantity} · {formatBDT(s.price)}
                                           <Button
                                             size="icon-xs" variant="ghost" aria-label={`Remove ${m?.brand} listing`}
@@ -372,8 +427,7 @@ export function AdminPharmacies() {
                 })}
               </TableBody>
             </Table>
-          </CardContent>
-        </Card>
+        </TableCard>
       </div>
     </>
   );
@@ -404,7 +458,7 @@ function MedicineForm({ medicine, onDone, onCancel }: { medicine?: Medicine; onD
 
   return (
     <form onSubmit={onSubmit} className="space-y-3" noValidate>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5"><Label htmlFor="brand">Brand</Label><Input id="brand" name="brand" defaultValue={medicine?.brand} required /></div>
         <div className="space-y-1.5"><Label htmlFor="generic">Generic</Label><Input id="generic" name="generic" defaultValue={medicine?.generic} required /></div>
         <div className="space-y-1.5"><Label htmlFor="strength">Strength</Label><Input id="strength" name="strength" placeholder="500 mg" defaultValue={medicine?.strength} required /></div>
@@ -477,31 +531,53 @@ export function AdminMedicines() {
     await done(d.run("DELETE", `/api/medicines/${m.id}`), `${m.brand} deleted.`);
   }
 
+  /** Opens the form with this medicine. Below xl the form sits under the table, so bring it into view. */
+  function edit(m: Medicine) {
+    setEditing(m);
+    if (window.matchMedia("(max-width: 1279px)").matches) {
+      setTimeout(() => document.getElementById("medicine-form")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    }
+  }
+
   return (
     <>
-      <PageHeader title="Medicine database" description="Add a medicine with its basic details. It goes live after a verified doctor reviews it and supplies the cautions the AI layer uses." />
-      <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
+      <PageHeader
+        title="Medicine database"
+        description="Add a medicine with its basic details. It goes live after a verified doctor reviews it and supplies the cautions the AI layer uses."
+        actions={<a href="#medicine-form" className={cn(buttonVariants(), "xl:hidden")}><Plus /> Add medicine</a>}
+      />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0 space-y-3">
           {node}
-          <Input className="h-10 max-w-sm" placeholder="Search medicines…" aria-label="Search medicines" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <Card>
-            <CardContent>
-              <Table>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SearchField value={query} onChange={setQuery} placeholder="Search medicines…" label="Search medicines" />
+            <p className="text-xs text-muted-foreground">{shown.length} of {d.medicines.length} medicines</p>
+          </div>
+          {shown.length === 0 ? (
+            <EmptyState icon={Pill}>No medicine matches “{query}”.</EmptyState>
+          ) : (
+            <TableCard>
+              <Table className="table-stack">
                 <TableHeader>
                   <TableRow><TableHead>Brand</TableHead><TableHead>Generic</TableHead><TableHead>Category</TableHead><TableHead>Type</TableHead><TableHead>Price</TableHead><TableHead>Doctor review</TableHead><TableHead className="text-right">Actions</TableHead></TableRow>
                 </TableHeader>
                 <TableBody>
                   {shown.map((m) => (
                     <TableRow key={m.id} className={editing?.id === m.id ? "bg-muted/50" : undefined}>
-                      <TableCell className="font-medium">{m.brand} {m.strength}</TableCell>
-                      <TableCell>{m.generic}</TableCell>
-                      <TableCell>{m.category}</TableCell>
-                      <TableCell className="space-x-1"><RxBadge rx={m.rx} />{m.rare && <Badge variant="outline">Rare</Badge>}</TableCell>
-                      <TableCell>{formatBDT(m.price)}</TableCell>
-                      <TableCell className="whitespace-normal"><ReviewBadge medicine={m} reviewer={d.users.find((u) => u.id === m.review?.reviewedBy)?.name} /></TableCell>
+                      <TableCell data-primary className="font-medium">
+                        <span className="flex items-center gap-3 text-left">
+                          <MedicineThumb medicine={m} className="size-10" />
+                          {m.brand} {m.strength}
+                        </span>
+                      </TableCell>
+                      <TableCell data-label="Generic">{m.generic}</TableCell>
+                      <TableCell data-label="Category">{m.category}</TableCell>
+                      <TableCell data-label="Type"><span className="inline-flex flex-wrap justify-end gap-1"><RxBadge rx={m.rx} />{m.rare && <Badge variant="outline">Rare</Badge>}</span></TableCell>
+                      <TableCell data-label="Price" className="tabular-nums">{formatBDT(m.price)}</TableCell>
+                      <TableCell data-label="Doctor review" className="whitespace-normal"><ReviewBadge medicine={m} reviewer={d.users.find((u) => u.id === m.review?.reviewedBy)?.name} /></TableCell>
                       <TableCell>
                         <div className="flex justify-end gap-2">
-                          <Button size="sm" variant="outline" onClick={() => setEditing(m)}><Pencil /> Edit</Button>
+                          <Button size="sm" variant="outline" onClick={() => edit(m)}><Pencil /> Edit</Button>
                           <Button size="sm" variant="destructive" onClick={() => remove(m)} aria-label={`Delete ${m.brand}`}><Trash2 /></Button>
                         </div>
                       </TableCell>
@@ -509,13 +585,17 @@ export function AdminMedicines() {
                   ))}
                 </TableBody>
               </Table>
-              {shown.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No medicine matches “{query}”.</p>}
-            </CardContent>
-          </Card>
+            </TableCard>
+          )}
         </div>
 
-        <Card className="h-fit xl:sticky xl:top-20">
-          <CardHeader><CardTitle>{editing ? `Edit ${editing.brand}` : "Add medicine"}</CardTitle></CardHeader>
+        <Card id="medicine-form" className="h-fit scroll-mt-20 xl:sticky xl:top-24">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-3">
+              {editing && <MedicineThumb medicine={editing} className="size-12 rounded-xl" />}
+              {editing ? `Edit ${editing.brand}` : "Add medicine"}
+            </CardTitle>
+          </CardHeader>
           <CardContent>
             <MedicineForm
               key={editing?.id ?? "new"}

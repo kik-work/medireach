@@ -23,7 +23,7 @@ export interface Medicine {
   slug: string;
   brand: string;
   generic: string;
-  /** Active ingredients (lowercase generic names) — used for duplicate detection. */
+  /** Active ingredients (lowercase generic names) - used for duplicate detection. */
   ingredients: string[];
   strength: string;
   form: "Tablet" | "Capsule" | "Syrup" | "Injection";
@@ -160,6 +160,9 @@ export interface Order {
   refillId?: string;
 }
 
+/** The pharmacy's answer to a patient's request for automatic refill orders. */
+export type RefillApproval = "pending" | "accepted" | "declined";
+
 /** Chronic-medicine refill subscription. */
 export interface Refill {
   id: string;
@@ -173,6 +176,13 @@ export interface Refill {
   active: boolean;
   /** true = the order is placed automatically on the due date (cash on delivery). Default: the patient confirms each order. */
   autoOrder?: boolean;
+  /**
+   * The pharmacy must accept automatic ordering before any order is placed for the patient.
+   * "pending" from the moment auto-order is switched on; "declined" also switches auto-order off.
+   */
+  approval?: RefillApproval;
+  /** When the pharmacy accepted or declined (ISO date). */
+  approvalAt?: string;
   /** Last automatic attempt (ISO date), so a failed attempt is not retried on every request that day. */
   lastRunAt?: string;
   /** Order placed by the last automatic run. */

@@ -1,4 +1,4 @@
-# MediReach — Project Structure
+# MediReach - Project Structure
 
 Next.js 16 (App Router) + Tailwind + shadcn/ui. **No external database**: all data lives in one JSON file, `.data/db.json`, created from the seed files in `src/lib/data/` on first run (delete `.data/` to reset). Uploaded prescription and test-report files are stored in `.data/uploads/`. `MEDIREACH_DATA_DIR` moves the folder.
 

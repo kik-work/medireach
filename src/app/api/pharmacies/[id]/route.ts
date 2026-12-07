@@ -3,6 +3,7 @@ import { guard, readJson } from "@/lib/auth";
 import { CITIES } from "@/lib/constants";
 import { checkLocation, getPharmacy, setPharmacyStatus, updatePharmacy, type LocationPatch, type PharmacyInput } from "@/lib/services/pharmacy.service";
 import type { City, VerificationStatus } from "@/lib/types";
+import { withDb } from "@/lib/with-db";
 
 const STATUSES: VerificationStatus[] = ["pending", "verified", "rejected", "suspended"];
 
@@ -11,7 +12,7 @@ const STATUSES: VerificationStatus[] = ["pending", "verified", "rejected", "susp
  * lat/lng: the map position used for "near me" search (both numbers, or both null to clear).
  * pharmacist: edits the details/location of their own pharmacy · admin: edits any and sets the verification status.
  */
-export async function PATCH(req: Request, ctx: RouteContext<"/api/pharmacies/[id]">) {
+export const PATCH = withDb(async function PATCH(req: Request, ctx: RouteContext<"/api/pharmacies/[id]">) {
   const { user, res } = await guard("pharmacist", "admin");
   if (res) return res;
   const pharmacy = getPharmacy((await ctx.params).id);
@@ -28,4 +29,4 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/pharmacies/[id
     setPharmacyStatus(pharmacy.id, body.status);
   }
   return NextResponse.json({ data: updatePharmacy(pharmacy.id, body, location.value) });
-}
+});

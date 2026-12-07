@@ -26,6 +26,8 @@ interface AuthState {
   login: (identifier: string, password: string, scope: "public" | "admin") => Promise<Result>;
   signup: (input: SignupInput) => Promise<Result>;
   logout: () => Promise<void>;
+  /** Reloads the signed-in user, e.g. after they edit their own profile. */
+  refresh: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState>({
@@ -34,6 +36,7 @@ const AuthContext = createContext<AuthState>({
   login: async () => ({ ok: false, error: "Not ready." }),
   signup: async () => ({ ok: false, error: "Not ready." }),
   logout: async () => {},
+  refresh: async () => {},
 });
 
 /** The session lives in an HttpOnly cookie on the server; this only mirrors who is signed in. */
@@ -58,6 +61,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { ok: true, session: r.data };
   }, []);
 
+  const refresh = useCallback(async () => {
+    const r = await api<Session | null>("GET", "/api/auth/me");
+    if (r.ok) setUser(r.data);
+  }, []);
+
   const value = useMemo<AuthState>(
     () => ({
       user,
@@ -68,8 +76,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await api("POST", "/api/auth/logout");
         setUser(null);
       },
+      refresh,
     }),
-    [user, ready, enter],
+    [user, ready, enter, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

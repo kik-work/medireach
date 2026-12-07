@@ -1,4 +1,4 @@
-# Regulatory and Safety Analysis — MediReach
+# Regulatory and Safety Analysis - MediReach
 
 This document addresses proposal objective 5: what a real deployment of MediReach would require. The prototype simulates each of these controls; this analysis states what is simulated, what the prototype already enforces, and what a live service would need.
 
@@ -9,8 +9,8 @@ It is a design analysis for an academic project, not legal advice. Before any re
 | Instrument / body | Relevance to MediReach |
 |---|---|
 | Drugs Act 1940; Drugs (Control) Ordinance 1982; Drugs and Cosmetics Act 2023 | Licensing of medicine sale and distribution, prescription-only control, labelling, offences. Every seller on the platform must be a licensed pharmacy. |
-| DGDA — SOP for Online Pharmacy | Conditions for selling medicine online: licensed premises, pharmacist oversight, prescription handling, record keeping. The platform must operate inside these conditions. |
-| DGDA — Guideline on AI and Medical Robotics in Healthcare | Governs the AI caution layer: transparency, human oversight, accountability, validation. |
+| DGDA - SOP for Online Pharmacy | Conditions for selling medicine online: licensed premises, pharmacist oversight, prescription handling, record keeping. The platform must operate inside these conditions. |
+| DGDA - Guideline on AI and Medical Robotics in Healthcare | Governs the AI caution layer: transparency, human oversight, accountability, validation. |
 | National AI Policy 2024 | Principles of safe, transparent and accountable AI. |
 | Bangladesh Medical and Dental Council (BMDC) | Registration of doctors who issue prescriptions. |
 | Pharmacy Council of Bangladesh | Registration of pharmacists who dispense. |

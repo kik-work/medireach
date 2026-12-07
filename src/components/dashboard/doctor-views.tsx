@@ -3,19 +3,23 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Clock, FilePlus, FileText, Pencil, ShieldCheck, ShieldX, Trash2, Users } from "lucide-react";
+import { CalendarCheck, ClipboardCheck, ClipboardList, Clock, DoorOpen, FilePlus, FileText, Pencil, ShieldCheck, ShieldX, Stethoscope, Trash2, Users } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { ModeLabel } from "@/components/consult/parts";
 import { useDashboardData } from "@/components/dashboard/data-provider";
-import { confirmAction, EmptyState, PrescriptionList, useFeedback } from "@/components/dashboard/shared";
+import {
+  Callout, confirmAction, EmptyState, panelClass, PrescriptionList, PrescriptionSummary, SearchField, SectionHeader, useFeedback,
+} from "@/components/dashboard/shared";
 import { PrescriptionForm } from "@/components/dashboard/prescription-form";
 import { VisitSummary } from "@/components/consult/visit-summary";
-import { Welcome } from "@/components/dashboard/welcome";
+import { bannerButton, Welcome, WelcomeChip } from "@/components/dashboard/welcome";
+import { formatDay, isLive } from "@/lib/consult";
 import { today } from "@/lib/rules";
+import { cn } from "@/lib/utils";
 
 function useDoctor() {
   const data = useDashboardData();
@@ -36,65 +40,117 @@ const STATUS_NOTE: Record<string, string> = {
 
 function VerificationNotice({ status }: { status: string }) {
   if (status === "verified") return null;
-  return (
-    <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-      <Clock className="mt-0.5 size-4 shrink-0" />
-      <p>{STATUS_NOTE[status] ?? "Your account is not verified."}</p>
-    </div>
-  );
+  return <Callout tone="warn" icon={Clock}>{STATUS_NOTE[status] ?? "Your account is not verified."}</Callout>;
 }
+
+const byWhen = (a: { date: string; time: string }, b: { date: string; time: string }) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`);
 
 export function DoctorOverview() {
   const d = useDoctor();
   const verified = d.status === "verified";
   const valid = d.prescriptions.filter((r) => r.validUntil >= today()).length;
   const requests = d.appointments.filter((a) => a.status === "requested").length;
+  const upcoming = d.appointments.filter(isLive).sort(byWhen);
+  const todayCount = upcoming.filter((a) => a.date === today()).length;
   const medicineReviews = d.pendingMedicines.length;
+  const profile = d.doctorProfiles[0];
+  const patientName = (id: string) => d.users.find((u) => u.id === id)?.name ?? "Patient";
+  const statusText = d.status[0].toUpperCase() + d.status.slice(1);
+
   return (
     <div className="space-y-6">
       <Welcome
-        blurb={verified ? "Issue digital prescriptions and review everything you have issued." : "Your account is awaiting verification."}
-        actions={verified && <Link href="/doctor/prescriptions/new" className={buttonVariants({ variant: "secondary" })}>New prescription</Link>}
+        blurb={verified ? "Answer appointment requests, consult by video or chat, and issue digital prescriptions." : "Your account is awaiting verification."}
+        meta={
+          <>
+            <WelcomeChip>{verified ? <ShieldCheck className="size-3.5" /> : <ShieldX className="size-3.5" />} {d.registrationNo ?? "No BMDC number"} · {statusText}</WelcomeChip>
+            {profile && <WelcomeChip><Stethoscope className="size-3.5" /> {profile.specialty}</WelcomeChip>}
+            {profile && (
+              <WelcomeChip>
+                <span className={cn("size-2 rounded-full", profile.accepting ? "bg-emerald-300" : "bg-amber-300")} aria-hidden />
+                {profile.accepting ? "Taking appointments" : "On leave"}
+              </WelcomeChip>
+            )}
+          </>
+        }
+        actions={
+          verified && (
+            <>
+              <Link href="/doctor/prescriptions/new" className={bannerButton.solid}><FilePlus /> New prescription</Link>
+              <Link href="/doctor/appointments" className={bannerButton.ghost}><CalendarCheck /> Appointments</Link>
+            </>
+          )
+        }
       />
       <VerificationNotice status={d.status} />
 
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <StatCard label="Requests to answer" value={requests} icon={ClipboardList} tone="amber" href="/doctor/appointments" hint={requests ? "Waiting for you" : "All answered"} />
+        <StatCard label="Upcoming visits" value={upcoming.length} icon={CalendarCheck} tone="sky" href="/doctor/appointments" hint={`${todayCount} today`} />
+        <StatCard label="Prescriptions issued" value={d.prescriptions.length} icon={FileText} href="/doctor/prescriptions" hint={`${valid} still valid`} />
+        <StatCard label="Patients treated" value={new Set(d.prescriptions.map((r) => r.patientId)).size} icon={Users} tone="violet" hint={`${d.patients.length} registered patients`} />
+      </div>
+
       {requests > 0 && (
-        <Card>
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <p>{requests} appointment request{requests > 1 ? "s" : ""} waiting for your answer.</p>
-            <Link href="/doctor/appointments" className={buttonVariants({ size: "sm" })}>Review requests</Link>
-          </CardContent>
-        </Card>
+        <Callout
+          icon={ClipboardList}
+          title={`${requests} appointment request${requests > 1 ? "s" : ""} waiting for your answer`}
+          action={<Link href="/doctor/appointments" className={buttonVariants({ size: "sm" })}>Review requests</Link>}
+        >
+          Approve, suggest another time or decline.
+        </Callout>
       )}
 
       {verified && medicineReviews > 0 && (
-        <Card>
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <p>{medicineReviews} medicine{medicineReviews > 1 ? "s are" : " is"} waiting for your review before going live.</p>
-            <Link href="/doctor/medicines" className={buttonVariants({ size: "sm" })}>Review medicines</Link>
-          </CardContent>
-        </Card>
+        <Callout
+          icon={ClipboardCheck}
+          title={`${medicineReviews} medicine${medicineReviews > 1 ? "s are" : " is"} waiting for your review`}
+          action={<Link href="/doctor/medicines" className={buttonVariants({ size: "sm", variant: "outline" })}>Review medicines</Link>}
+        >
+          They go live for patients only after a verified doctor approves them.
+        </Callout>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Prescriptions issued" value={d.prescriptions.length} icon={FileText} hint={`${valid} still valid`} />
-        <StatCard label="Patients" value={new Set(d.prescriptions.map((r) => r.patientId)).size} icon={Users} />
-        <StatCard label="Registered patients" value={d.patients.length} icon={Users} hint="you can prescribe to" />
-        <StatCard
-          label="Registration"
-          value={verified ? "Verified" : d.status[0].toUpperCase() + d.status.slice(1)}
-          icon={verified ? ShieldCheck : ShieldX}
-          hint={d.registrationNo ?? "No BMDC number"}
-        />
-      </div>
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <section className="min-w-0">
+          <SectionHeader title="Upcoming consultations" icon={CalendarCheck} count={upcoming.length} href="/doctor/appointments" />
+          {upcoming.length === 0 ? (
+            <EmptyState icon={CalendarCheck}>No approved consultations yet. Requests you approve appear here.</EmptyState>
+          ) : (
+            <ul className={cn(panelClass, "divide-y")}>
+              {upcoming.slice(0, 6).map((a) => {
+                const isToday = a.date === today();
+                return (
+                  <li key={a.id} className="flex items-center gap-3 px-3 py-3 sm:px-4">
+                    <div className={cn("flex w-16 shrink-0 flex-col items-center rounded-lg py-1.5", isToday ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary")}>
+                      <span className="text-[10px] font-semibold uppercase tracking-wide">{isToday ? "Today" : formatDay(a.date).split(" ").slice(1).join(" ")}</span>
+                      <span className="text-sm font-bold tabular-nums">{a.time}</span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">{patientName(a.patientId)}</p>
+                      <p className="truncate text-xs text-muted-foreground"><ModeLabel mode={a.mode} /> · {a.reason}</p>
+                    </div>
+                    <Link href={`/doctor/appointments/${a.id}`} className={buttonVariants({ size: "sm", variant: isToday ? "default" : "outline" })} aria-label={`Open consultation with ${patientName(a.patientId)}`}>
+                      <DoorOpen /> <span className="hidden sm:inline">Open</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
 
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-semibold">Latest prescription</h2>
-          <Link href="/doctor/prescriptions" className="text-sm text-primary hover:underline">View history</Link>
-        </div>
-        {d.prescriptions[0] ? <PrescriptionList items={[d.prescriptions[0]]} party="doctor" /> : <EmptyState>You have not issued a prescription yet.</EmptyState>}
-      </section>
+        <section className="min-w-0">
+          <SectionHeader title="Latest prescription" icon={FileText} href="/doctor/prescriptions" linkLabel="History" />
+          {d.prescriptions[0] ? (
+            <PrescriptionSummary rx={d.prescriptions[0]} party="doctor" />
+          ) : (
+            <EmptyState icon={FileText} action={verified && <Link href="/doctor/prescriptions/new" className={buttonVariants({ size: "sm" })}><FilePlus /> New prescription</Link>}>
+              You have not issued a prescription yet.
+            </EmptyState>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
@@ -166,10 +222,10 @@ export function DoctorHistory() {
       <div className="space-y-4">
         {node}
         {d.prescriptions.length > 0 && (
-          <Input className="h-10 max-w-sm" placeholder="Search by patient, diagnosis or medicine…" aria-label="Search prescriptions" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <SearchField value={query} onChange={setQuery} placeholder="Search by patient, diagnosis or medicine…" label="Search prescriptions" />
         )}
         {d.prescriptions.length === 0 ? (
-          <EmptyState>Nothing issued yet.</EmptyState>
+          <EmptyState icon={FileText}>Nothing issued yet.</EmptyState>
         ) : shown.length === 0 ? (
           <EmptyState>No prescription matches “{query}”.</EmptyState>
         ) : (

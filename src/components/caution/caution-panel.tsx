@@ -82,7 +82,7 @@ export function CautionPanel({ report, hideRx = false }: { report: CautionReport
           {report.items.map((it) => (
             <div key={it.medicineId}>
               <p className="font-medium">
-                {it.brand} <span className="font-normal text-muted-foreground">({it.generic}) — {it.uses.join(", ")}</span>
+                {it.brand} <span className="font-normal text-muted-foreground">({it.generic}) - {it.uses.join(", ")}</span>
               </p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted-foreground">
                 {it.cautions.map((c) => <li key={c}>{c}</li>)}

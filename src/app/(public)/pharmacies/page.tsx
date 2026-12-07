@@ -2,10 +2,12 @@ import { MapPin, Navigation, Phone, Star } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { NearMeButton } from "@/components/medicine/near-me-button";
 import { PageBanner } from "@/components/shared/page-banner";
-import { IMAGES } from "@/lib/images";
+import { Photo } from "@/components/shared/photo";
+import { IMAGES, pharmacyImage } from "@/lib/images";
 import { CITIES } from "@/lib/constants";
 import { formatKm, parsePoint } from "@/lib/geo";
 import { listPharmacies, pharmaciesNear } from "@/lib/services/pharmacy.service";
+import { syncDb } from "@/lib/data";
 import type { Pharmacy } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +16,11 @@ export const metadata = { title: "Pharmacies" };
 
 function PharmacyCard({ p, distance }: { p: Pharmacy; distance?: { km: number; exact: boolean } }) {
   return (
-    <Card>
+    <Card className="pt-0">
+      <div className="relative aspect-[16/9] overflow-hidden bg-muted">
+        <Photo src={pharmacyImage(p)} alt="" sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw" />
+        <span className="absolute right-2 bottom-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white">Sample photo</span>
+      </div>
       <CardContent className="space-y-1.5">
         <p className="font-semibold">{p.name}</p>
         {distance && (
@@ -31,6 +37,7 @@ function PharmacyCard({ p, distance }: { p: Pharmacy; distance?: { km: number; e
 }
 
 export default async function PharmaciesPage({ searchParams }: PageProps<"/pharmacies">) {
+  await syncDb();
   const sp = await searchParams;
   const origin = parsePoint(sp.lat, sp.lng);
   const verified = listPharmacies().filter((p) => p.status === "verified");

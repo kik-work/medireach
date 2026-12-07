@@ -1,4 +1,4 @@
-import type { Medicine, Prescription } from "@/lib/types";
+import type { Medicine, Prescription, Refill } from "@/lib/types";
 
 /** Date and prescription rules shared by the server and the dashboards. */
 export const VALID_DAYS = 30;
@@ -31,3 +31,19 @@ export function prescriptionState(rx: Prescription): PrescriptionState {
 /** Medicine ids a patient may buy as Rx: items of their valid prescriptions (issued, or uploaded and approved). */
 export const prescribedMedicineIds = (prescriptions: Prescription[], patientId: string) =>
   prescriptions.filter((r) => r.patientId === patientId && isPrescriptionValid(r)).flatMap((r) => r.items.map((i) => i.medicineId));
+
+/**
+ * Where a refill subscription stands:
+ * - "manual": auto-order off, the patient confirms each order;
+ * - "pending": auto-order on, waiting for the pharmacy to accept it;
+ * - "ongoing": auto-order on and accepted, orders are placed on each due date;
+ * - "declined": the pharmacy declined auto-order (which switched it off);
+ * - "paused": the patient paused the subscription.
+ */
+export type RefillState = "manual" | "pending" | "ongoing" | "declined" | "paused";
+
+export function refillState(r: Pick<Refill, "active" | "autoOrder" | "approval">): RefillState {
+  if (!r.active) return "paused";
+  if (r.autoOrder) return r.approval === "accepted" ? "ongoing" : "pending";
+  return r.approval === "declined" ? "declined" : "manual";
+}

@@ -5,6 +5,7 @@ import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MedicineThumb } from "@/components/medicine/medicine-thumb";
 import { useDashboardData, type DashUser } from "@/components/dashboard/data-provider";
 import { Notice, selectClass } from "@/components/dashboard/shared";
 import { today, VALID_DAYS } from "@/lib/rules";
@@ -94,7 +95,7 @@ export function PrescriptionForm(props: Props) {
           <div className="space-y-1.5">
             <Label htmlFor="patientId">Patient</Label>
             <select id="patientId" className={selectClass} value={patientId} onChange={(e) => setPatientId(e.target.value)}>
-              {props.patients.map((p) => <option key={p.id} value={p.id} disabled={Boolean(props.appointmentId) && p.id !== patientId}>{p.name}{p.city ? ` — ${p.city}` : ""}</option>)}
+              {props.patients.map((p) => <option key={p.id} value={p.id} disabled={Boolean(props.appointmentId) && p.id !== patientId}>{p.name}{p.city ? ` - ${p.city}` : ""}</option>)}
             </select>
           </div>
         )}
@@ -132,14 +133,17 @@ export function PrescriptionForm(props: Props) {
         <Label>Medicines</Label>
         {rows.map((r, i) => (
           <div key={i} className="grid gap-2 sm:grid-cols-[1.4fr_1fr_90px_auto]">
-            <select className={selectClass} value={r.medicineId} onChange={(e) => setRow(i, { medicineId: e.target.value })} aria-label={`Medicine ${i + 1}`}>
-              <option value="">{i === 0 ? "Select medicine…" : "(optional)"}</option>
-              {medicines.map((m) => (
-                <option key={m.id} value={m.id} disabled={chosen.has(m.id) && r.medicineId !== m.id}>
-                  {m.brand} {m.strength} — {m.generic}{m.rx ? " (Rx)" : ""}
-                </option>
-              ))}
-            </select>
+            <div className="flex min-w-0 items-center gap-2">
+              <MedicineThumb medicine={medicines.find((m) => m.id === r.medicineId)} className="size-10" />
+              <select className={selectClass} value={r.medicineId} onChange={(e) => setRow(i, { medicineId: e.target.value })} aria-label={`Medicine ${i + 1}`}>
+                <option value="">{i === 0 ? "Select medicine…" : "(optional)"}</option>
+                {medicines.map((m) => (
+                  <option key={m.id} value={m.id} disabled={chosen.has(m.id) && r.medicineId !== m.id}>
+                    {m.brand} {m.strength} - {m.generic}{m.rx ? " (Rx)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
             <Input className="h-10" value={r.dose} onChange={(e) => setRow(i, { dose: e.target.value })} placeholder="Dose, e.g. 1 tab twice daily" aria-label={`Dose ${i + 1}`} />
             <Input className="h-10" type="number" min={1} value={r.days} onChange={(e) => setRow(i, { days: e.target.value })} placeholder="Days" aria-label={`Days ${i + 1}`} />
             <Button type="button" variant="ghost" size="icon" className="h-10" disabled={rows.length === 1} onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} aria-label={`Remove medicine ${i + 1}`}><X /></Button>

@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { DATA_DIR } from "@/lib/data";
+import { DATA_DIR, dbMode, queueWrite } from "@/lib/data";
+import { deleteUpload, getUpload, putUpload } from "@/lib/data/mongo";
 
 /**
- * Uploaded files (prescriptions and test reports), stored next to the JSON database in .data/uploads/<record id>.
+ * Uploaded files (prescriptions and test reports), stored next to the JSON database in .data/uploads/<record id>,
+ * or in MongoDB's `uploads` collection when MONGODB_URI is set.
  * Only photos (JPEG, PNG, WebP) and PDFs are accepted. The first bytes must match the declared
  * type, so a renamed HTML or script file is refused.
  */
@@ -37,13 +39,17 @@ export function parseDataUrl(value: unknown): ParsedUpload {
   return { ok: true, type, bytes };
 }
 
-const fileOf = (id: string) => {
+const checkId = (id: string) => {
   if (!/^[\w-]+$/.test(id)) throw new Error("Invalid upload id");
-  return path.join(DIR, id);
+  return id;
 };
 
-/** Returns false when the file system is read-only. */
+const fileOf = (id: string) => path.join(DIR, checkId(id));
+
+/** Returns false when the file cannot be stored: read-only file system, or MongoDB unreachable. */
 export function writeUpload(id: string, bytes: Buffer): boolean {
+  // MongoDB mode: the write is queued; the request answers 503 if it fails (see withDb).
+  if (dbMode() !== "file") return queueWrite(() => putUpload(checkId(id), bytes));
   try {
     fs.mkdirSync(DIR, { recursive: true });
     fs.writeFileSync(fileOf(id), bytes);
@@ -53,15 +59,19 @@ export function writeUpload(id: string, bytes: Buffer): boolean {
   }
 }
 
-export function readUpload(id: string): Buffer | null {
+export async function readUpload(id: string): Promise<Buffer | null> {
   try {
-    return fs.readFileSync(fileOf(id));
+    return dbMode() === "file" ? fs.readFileSync(fileOf(id)) : await getUpload(checkId(id));
   } catch {
     return null;
   }
 }
 
 export function removeUpload(id: string) {
+  if (dbMode() !== "file") {
+    queueWrite(() => deleteUpload(checkId(id)));
+    return;
+  }
   try {
     fs.rmSync(fileOf(id), { force: true });
   } catch {

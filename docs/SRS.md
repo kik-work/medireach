@@ -1,4 +1,4 @@
-# Software Requirements Specification — MediReach
+# Software Requirements Specification - MediReach
 
 Version 1.0 · prototype
 
@@ -124,7 +124,8 @@ Each requirement has an ID used in the use cases ([USE-CASES.md](USE-CASES.md)) 
 |---|---|
 | FR-F1 | A patient subscribes to a refill: medicine, verified pharmacy, packs, interval in days (1–365). |
 | FR-F2 | The dashboard reminds the patient of refills due within 7 days. The patient can order a refill at any time. |
-| FR-F3 | With auto-order on, the order is placed automatically (cash on delivery) on the due date. The check runs hourly and when the patient opens the dashboard. |
+| FR-F3 | With auto-order on, the order is placed automatically (cash on delivery) on the due date, once the refill's pharmacy has accepted auto-order. The check runs hourly and when the patient opens the dashboard. |
+| FR-F5 | Switching auto-order on (or moving an auto-order refill to another pharmacy) sends a request to the pharmacy. A verified pharmacist of that pharmacy accepts or declines it; declining switches auto-order off. An accepted refill can be stopped later. The patient's order list shows refills that are waiting for the pharmacy or ongoing. |
 | FR-F4 | An automatic order follows every checkout rule, including Rx gating. A failure is shown to the patient and retried at most once a day. Suspended patients are skipped. |
 
 ### 3.8 Consultations (FR-V)

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BadgeCheck, Clock, Plus, ShieldAlert, X } from "lucide-react";
+import { BadgeCheck, ClipboardCheck, Clock, Plus, ShieldAlert, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,8 +10,9 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/shared/page-header";
 import { RxBadge } from "@/components/shared/status-badge";
+import { MedicineThumb } from "@/components/medicine/medicine-thumb";
 import { useDashboardData } from "@/components/dashboard/data-provider";
-import { confirmAction, EmptyState, Notice, selectClass, useFeedback } from "@/components/dashboard/shared";
+import { Callout, confirmAction, EmptyState, Notice, SectionHeader, selectClass, useFeedback } from "@/components/dashboard/shared";
 import { formatBDT } from "@/lib/constants";
 import type { Interaction, Medicine } from "@/lib/types";
 
@@ -106,25 +107,26 @@ export function DoctorMedicineReviews() {
       />
       <div className="space-y-6">
         {!verified && (
-          <p className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-            <Clock className="mt-0.5 size-4 shrink-0" /> Only a verified doctor can review medicines. Your registration is waiting for admin review.
-          </p>
+          <Callout tone="warn" icon={Clock}>Only a verified doctor can review medicines. Your registration is waiting for admin review.</Callout>
         )}
         {node}
         <section className="space-y-3">
-          <h2 className="font-semibold">Waiting for review ({d.pendingMedicines.length})</h2>
-          {d.pendingMedicines.length === 0 && <EmptyState>No medicine is waiting for review.</EmptyState>}
+          <SectionHeader title="Waiting for review" icon={ClipboardCheck} count={d.pendingMedicines.length} />
+          {d.pendingMedicines.length === 0 && <EmptyState icon={BadgeCheck}>No medicine is waiting for review.</EmptyState>}
           {d.pendingMedicines.map((m) => (
             <Card key={m.id}>
               <CardContent className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-base font-semibold">{m.brand} {m.strength}</span>
-                  <span className="text-sm text-muted-foreground">{m.generic} · {m.form}</span>
-                  <RxBadge rx={m.rx} />
-                  {m.rare && <Badge variant="outline">Rare</Badge>}
-                  <Button className="ml-auto" size="sm" disabled={!verified} variant={open === m.id ? "outline" : "default"} onClick={() => setOpen(open === m.id ? null : m.id)}>
-                    {open === m.id ? "Close" : "Review"}
-                  </Button>
+                <div className="flex items-center gap-3">
+                  <MedicineThumb medicine={m} className="size-12 rounded-xl" />
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                    <span className="text-base font-semibold">{m.brand} {m.strength}</span>
+                    <span className="text-sm text-muted-foreground">{m.generic} · {m.form}</span>
+                    <RxBadge rx={m.rx} />
+                    {m.rare && <Badge variant="outline">Rare</Badge>}
+                    <Button className="ml-auto" size="sm" disabled={!verified} variant={open === m.id ? "outline" : "default"} onClick={() => setOpen(open === m.id ? null : m.id)}>
+                      {open === m.id ? "Close" : "Review"}
+                    </Button>
+                  </div>
                 </div>
                 <p className="text-sm text-muted-foreground">
                   {m.manufacturer} · {m.category} · reference {formatBDT(m.price)} · ingredients: {m.ingredients.join(", ")}
@@ -138,13 +140,16 @@ export function DoctorMedicineReviews() {
 
         {mine.length > 0 && (
           <section className="space-y-3">
-            <h2 className="font-semibold">Approved by you ({mine.length})</h2>
+            <SectionHeader title="Approved by you" icon={BadgeCheck} count={mine.length} />
             <Card>
               <CardContent>
                 <ul className="divide-y text-sm">
                   {mine.map((m) => (
                     <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                      <span className="font-medium">{m.brand} {m.strength} <span className="font-normal text-muted-foreground">{m.generic}</span></span>
+                      <span className="flex items-center gap-2.5 font-medium">
+                        <MedicineThumb medicine={m} className="size-8 rounded-md" px={32} />
+                        <span>{m.brand} {m.strength} <span className="font-normal text-muted-foreground">{m.generic}</span></span>
+                      </span>
                       <span className="text-muted-foreground">approved {m.review?.reviewedAt}</span>
                     </li>
                   ))}

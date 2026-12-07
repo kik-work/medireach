@@ -40,7 +40,7 @@ export function SiteFooter() {
             {APP_NAME}
           </Link>
           <p className="max-w-xs text-sm text-muted-foreground">
-            Safer, wider access to medicine across Bangladesh — rare drugs made discoverable, prescriptions linked to purchases.
+            Safer, wider access to medicine across Bangladesh - rare drugs made discoverable, prescriptions linked to purchases.
           </p>
         </div>
 

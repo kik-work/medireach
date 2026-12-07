@@ -2,16 +2,17 @@ import { NextResponse } from "next/server";
 import { guard, readJson } from "@/lib/auth";
 import { getMedicineById } from "@/lib/services/medicine.service";
 import { getInventory, stockEditError, updateStock } from "@/lib/services/pharmacy.service";
+import { withDb } from "@/lib/with-db";
 
-/** GET /api/stock — the pharmacist's own inventory. */
-export async function GET() {
+/** GET /api/stock - the pharmacist's own inventory. */
+export const GET = withDb(async function GET() {
   const { user, res } = await guard("pharmacist");
   if (res) return res;
   return NextResponse.json({ data: getInventory(user.pharmacyId ?? "-") }, { headers: { "Cache-Control": "no-store" } });
-}
+});
 
-/** POST /api/stock { medicineId, quantity, price } — add or update a listing (upsert) in the pharmacist's pharmacy. */
-export async function POST(req: Request) {
+/** POST /api/stock { medicineId, quantity, price } - add or update a listing (upsert) in the pharmacist's pharmacy. */
+export const POST = withDb(async function POST(req: Request) {
   const { user, res } = await guard("pharmacist");
   if (res) return res;
   const denied = stockEditError(user);
@@ -25,4 +26,4 @@ export async function POST(req: Request) {
 
   updateStock(user.pharmacyId, body.medicineId, quantity, price);
   return NextResponse.json({ data: { pharmacyId: user.pharmacyId, medicineId: body.medicineId, quantity, price } });
-}
+});

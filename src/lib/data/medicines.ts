@@ -16,9 +16,9 @@ export const medicines: Medicine[] = [
     id: "m02", slug: "ace-500", brand: "Ace", generic: "Paracetamol", ingredients: ["paracetamol"],
     strength: "500 mg", form: "Tablet", manufacturer: "Square Pharmaceuticals", category: "Pain & Fever",
     rx: false, rare: false, price: 10,
-    description: "Paracetamol 500 mg — a different brand with the same active ingredient as Napa.",
+    description: "Paracetamol 500 mg - a different brand with the same active ingredient as Napa.",
     uses: ["Fever", "Headache", "Toothache"],
-    cautions: ["Same ingredient as Napa — never take both together.", "Do not exceed 4 g of paracetamol in 24 hours."],
+    cautions: ["Same ingredient as Napa - never take both together.", "Do not exceed 4 g of paracetamol in 24 hours."],
     sideEffects: ["Rash (rare)", "Liver injury on overdose"],
   },
   {
@@ -54,7 +54,7 @@ export const medicines: Medicine[] = [
     rx: true, rare: false, price: 35,
     description: "Macrolide antibiotic for bacterial infections of the chest, throat and skin.",
     uses: ["Respiratory infection", "Throat infection", "Skin infection"],
-    cautions: ["Complete the full course.", "Can affect heart rhythm — tell your doctor about heart conditions."],
+    cautions: ["Complete the full course.", "Can affect heart rhythm - tell your doctor about heart conditions."],
     sideEffects: ["Nausea", "Abdominal pain", "Diarrhoea"],
   },
   {
@@ -63,7 +63,7 @@ export const medicines: Medicine[] = [
     rx: false, rare: false, price: 3,
     description: "Antihistamine for allergic rhinitis and itching.",
     uses: ["Allergic rhinitis", "Urticaria", "Itching"],
-    cautions: ["May cause drowsiness — avoid driving.", "Avoid alcohol."],
+    cautions: ["May cause drowsiness - avoid driving.", "Avoid alcohol."],
     sideEffects: ["Drowsiness", "Dry mouth"],
   },
   {
@@ -108,7 +108,7 @@ export const medicines: Medicine[] = [
     rx: true, rare: true, price: 18,
     description: "Anticoagulant requiring regular INR monitoring. Stocked by few pharmacies.",
     uses: ["Atrial fibrillation", "Deep vein thrombosis", "Mechanical heart valve"],
-    cautions: ["Regular INR blood tests are essential.", "Consistent vitamin K intake matters.", "Many medicines interact — check before any new drug."],
+    cautions: ["Regular INR blood tests are essential.", "Consistent vitamin K intake matters.", "Many medicines interact - check before any new drug."],
     sideEffects: ["Bleeding", "Bruising"],
   },
   {
@@ -117,7 +117,7 @@ export const medicines: Medicine[] = [
     rx: true, rare: true, price: 28,
     description: "Anti-epileptic medicine for seizure control.",
     uses: ["Epilepsy"],
-    cautions: ["Never stop suddenly — risk of seizures.", "May cause mood changes; report to doctor."],
+    cautions: ["Never stop suddenly - risk of seizures.", "May cause mood changes; report to doctor."],
     sideEffects: ["Drowsiness", "Irritability", "Dizziness"],
   },
   {
@@ -126,7 +126,7 @@ export const medicines: Medicine[] = [
     rx: true, rare: true, price: 120,
     description: "Immunosuppressant for organ-transplant patients. Very few pharmacies stock it.",
     uses: ["Kidney transplant", "Liver transplant"],
-    cautions: ["Blood-level monitoring required.", "Many drug interactions — check every new medicine."],
+    cautions: ["Blood-level monitoring required.", "Many drug interactions - check every new medicine."],
     sideEffects: ["Tremor", "Kidney effects", "Raised blood sugar"],
   },
   {

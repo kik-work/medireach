@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Menu } from "lucide-react";
 import { MobileAuthLinks } from "@/components/layout/header-auth";
 
-/** CSS-only mobile menu (details/summary) — no client JS needed. */
+/** CSS-only mobile menu (details/summary) - no client JS needed. */
 export function MobileNav({ links }: { links: { href: string; label: string }[] }) {
   return (
     // Not `relative`: the panel anchors to the sticky header so it stays on screen

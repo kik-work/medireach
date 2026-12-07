@@ -1,6 +1,6 @@
 import { db } from "@/lib/data";
 import type { DashboardData, DashUser } from "@/lib/dashboard-types";
-import type { User } from "@/lib/types";
+import type { Refill, User } from "@/lib/types";
 import { busySlots, listForUser } from "./appointment.service";
 import { isMedicineLive } from "@/lib/rules";
 import { listPublicProfiles } from "./doctor.service";
@@ -17,6 +17,22 @@ const toDash = (u: User, withContact: boolean): DashUser => ({
   registrationNo: u.registrationNo,
   city: u.city,
   pharmacyId: u.pharmacyId,
+});
+
+/** What a pharmacy needs to know about a refill sent to it: not why the patient's last automatic order failed. */
+const forPharmacy = (r: Refill): Refill => ({
+  id: r.id,
+  patientId: r.patientId,
+  medicineId: r.medicineId,
+  pharmacyId: r.pharmacyId,
+  quantity: r.quantity,
+  everyDays: r.everyDays,
+  nextDate: r.nextDate,
+  active: r.active,
+  autoOrder: r.autoOrder,
+  approval: r.approval,
+  approvalAt: r.approvalAt,
+  lastOrderId: r.lastOrderId,
 });
 
 const consult = (doctorProfiles: DashboardData["doctorProfiles"], appointments: DashboardData["appointments"], busy: DashboardData["busy"]) => ({ doctorProfiles, appointments, busy });
@@ -65,7 +81,9 @@ export function getDashboardData(me: User): DashboardData {
     case "pharmacist": {
       const pharmacyId = me.pharmacyId ?? "";
       const orders = listOrders({ pharmacyId });
-      const customerIds = new Set(orders.map((o) => o.patientId));
+      // Automatic refills sent to this pharmacy (waiting for its answer, or accepted).
+      const refills = db.refills.filter((r) => r.pharmacyId === pharmacyId && r.autoOrder).map(forPharmacy);
+      const customerIds = new Set([...orders, ...refills].map((o) => o.patientId));
       return {
         ...base,
         pharmacies: db.pharmacies.filter((p) => p.id === pharmacyId),
@@ -74,7 +92,7 @@ export function getDashboardData(me: User): DashboardData {
         // Prescriptions of this pharmacy's customers, so Rx orders can be checked.
         prescriptions: db.prescriptions.filter((r) => customerIds.has(r.patientId)),
         orders,
-        refills: [],
+        refills,
         ...consult([], [], []),
       };
     }

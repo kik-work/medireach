@@ -7,22 +7,27 @@ import { AvailabilityList } from "@/components/medicine/availability-list";
 import { CautionPanel } from "@/components/caution/caution-panel";
 import { RxBadge } from "@/components/shared/status-badge";
 import { NearMeButton } from "@/components/medicine/near-me-button";
+import { Photo } from "@/components/shared/photo";
 import { CITIES, DEFAULT_CITY, NEARBY_KM, formatBDT } from "@/lib/constants";
+import { medicineImage } from "@/lib/images";
 import { parsePoint } from "@/lib/geo";
 import { getMedicineBySlug, sameIngredientBrands } from "@/lib/services/medicine.service";
 import { getUser } from "@/lib/services/user.service";
 import { getAvailability } from "@/lib/services/pharmacy.service";
 import { buildCautionReport } from "@/lib/services/caution.service";
 import { getSession } from "@/lib/auth";
+import { syncDb } from "@/lib/data";
 import { cn } from "@/lib/utils";
 import type { City } from "@/lib/types";
 
 export async function generateMetadata({ params }: PageProps<"/medicines/[slug]">) {
+  await syncDb();
   const m = getMedicineBySlug((await params).slug);
   return { title: m ? `${m.brand} ${m.strength}` : "Medicine" };
 }
 
 export default async function MedicineDetailPage({ params, searchParams }: PageProps<"/medicines/[slug]">) {
+  await syncDb();
   const medicine = getMedicineBySlug((await params).slug);
   if (!medicine) notFound();
 
@@ -42,20 +47,28 @@ export default async function MedicineDetailPage({ params, searchParams }: PageP
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_400px]">
       <div className="space-y-6">
-        <div>
-          <div className="mb-2 flex flex-wrap gap-2">
-            <RxBadge rx={medicine.rx} />
-            {medicine.rare && <Badge className="bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300" variant="secondary">Rare</Badge>}
-            <Badge variant="outline">{medicine.category}</Badge>
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+          <figure className="shrink-0 sm:w-56">
+            <div className="relative aspect-[4/3] overflow-hidden rounded-xl border bg-muted">
+              <Photo src={medicineImage(medicine)} alt={`Sample photo: ${medicine.form.toLowerCase()}`} sizes="(min-width: 640px) 224px, 100vw" priority />
+            </div>
+            <figcaption className="mt-1.5 text-xs text-muted-foreground">Sample photo. The actual product may look different.</figcaption>
+          </figure>
+          <div className="min-w-0 flex-1">
+            <div className="mb-2 flex flex-wrap gap-2">
+              <RxBadge rx={medicine.rx} />
+              {medicine.rare && <Badge className="bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300" variant="secondary">Rare</Badge>}
+              <Badge variant="outline">{medicine.category}</Badge>
+            </div>
+            <h1 className="text-3xl font-bold">{medicine.brand} <span className="font-normal text-muted-foreground">{medicine.strength}</span></h1>
+            <p className="text-muted-foreground">{medicine.generic} · {medicine.form} · {medicine.manufacturer} · reference {formatBDT(medicine.price)}</p>
+            <p className="mt-3">{medicine.description}</p>
+            {reviewer && (
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <BadgeCheck className="size-3.5 text-primary" /> Information reviewed by {reviewer.name}{reviewer.registrationNo ? ` (${reviewer.registrationNo})` : ""} on {medicine.review?.reviewedAt}
+              </p>
+            )}
           </div>
-          <h1 className="text-3xl font-bold">{medicine.brand} <span className="font-normal text-muted-foreground">{medicine.strength}</span></h1>
-          <p className="text-muted-foreground">{medicine.generic} · {medicine.form} · {medicine.manufacturer} · reference {formatBDT(medicine.price)}</p>
-          <p className="mt-3">{medicine.description}</p>
-          {reviewer && (
-            <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-              <BadgeCheck className="size-3.5 text-primary" /> Information reviewed by {reviewer.name}{reviewer.registrationNo ? ` (${reviewer.registrationNo})` : ""} on {medicine.review?.reviewedAt}
-            </p>
-          )}
         </div>
 
         {medicine.rx && (

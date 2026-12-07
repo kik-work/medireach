@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import Image from "next/image";
 import { MessageSquare, Video } from "lucide-react";
 import { useDashboardData, type DashUser } from "@/components/dashboard/data-provider";
 import { MODE_LABEL } from "@/lib/consult";
@@ -10,7 +11,15 @@ import type { ConsultMode, DoctorProfile } from "@/lib/types";
 export const initials = (name: string) =>
   name.replace(/^dr\.?\s+/i, "").split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "U";
 
-export function Avatar({ name, className }: { name: string; className?: string }) {
+/** Round avatar: the photo when `src` is given, otherwise the person's initials. */
+export function Avatar({ name, src, className }: { name: string; src?: string; className?: string }) {
+  if (src) {
+    return (
+      <span className={cn("relative block size-11 shrink-0 overflow-hidden rounded-full bg-muted", className)} aria-hidden>
+        <Image src={src} alt="" fill sizes="96px" className="object-cover" />
+      </span>
+    );
+  }
   return (
     <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-bold text-primary", className)} aria-hidden>
       {initials(name)}

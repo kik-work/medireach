@@ -18,11 +18,12 @@ import { getPlatformStats } from "@/lib/services/admin.service";
 import { buildCautionReport } from "@/lib/services/caution.service";
 import { getMedicineById, listCategories, listMedicines } from "@/lib/services/medicine.service";
 import { listPharmacies } from "@/lib/services/pharmacy.service";
+import { syncDb } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
 const steps = [
   { icon: Search, title: "Search", text: "Type a brand, generic name or condition. Results update with price and stock." },
-  { icon: MapPin, title: "Locate", text: "See which pharmacies hold it — your city first, then the rest of the country." },
+  { icon: MapPin, title: "Locate", text: "See which pharmacies hold it - your city first, then the rest of the country." },
   { icon: ClipboardCheck, title: "Verify", text: "Rx-only medicines are checked against your doctor's prescription." },
   { icon: Truck, title: "Receive", text: "Order from the pharmacy and follow the status until it reaches you." },
 ];
@@ -31,7 +32,7 @@ const layers = [
   { icon: MapPin, title: "Marketplace", text: "Pharmacies list stock and price. Rare medicines become discoverable across the country.", points: ["Live stock by pharmacy", "Nearby first, then national"] },
   { icon: FileText, title: "Prescription bridge", text: "Doctors issue digital prescriptions that unlock the medicines they prescribed.", points: ["Rx-only gating at checkout", "Validity dates on every prescription"] },
   { icon: Sparkles, title: "AI caution layer", text: "Cautions, interactions and duplicate-ingredient alerts from a curated database.", points: ["Retrieval, not free generation", "The AI informs; the doctor decides"] },
-  { icon: ShieldCheck, title: "Roles & trust", text: "Patient, doctor, pharmacist and admin — each with their own dashboard.", points: ["Admin-verified doctors and pharmacies", "Suspend bad actors instantly"] },
+  { icon: ShieldCheck, title: "Roles & trust", text: "Patient, doctor, pharmacist and admin - each with their own dashboard.", points: ["Admin-verified doctors and pharmacies", "Suspend bad actors instantly"] },
 ];
 
 const categoryIcons: Record<string, LucideIcon> = {
@@ -103,7 +104,8 @@ const SEVERITY_STYLE: Record<string, string> = {
 
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
+export default async function HomePage() {
+  await syncDb();
   const rare = listMedicines({ rareOnly: true });
   const all = listMedicines();
   const stats = getPlatformStats();
@@ -284,7 +286,7 @@ export default function HomePage() {
           <p className="text-xs font-bold tracking-[0.18em] text-primary uppercase">AI caution layer</p>
           <h2 className="text-3xl font-extrabold tracking-tight md:text-4xl">Brand names confuse. Ingredients don&apos;t.</h2>
           <p className="text-lg text-muted-foreground">
-            Many brands share one active ingredient. MediReach spots duplicates and interactions before you pay, using facts retrieved from a curated medicine database — never invented by a model.
+            Many brands share one active ingredient. MediReach spots duplicates and interactions before you pay, using facts retrieved from a curated medicine database - never invented by a model.
           </p>
           <ul className="space-y-2.5 text-sm font-medium">
             {["Duplicate-ingredient alerts across brands", "Interaction warnings ranked by severity", "Rx-only items flagged before checkout"].map((t) => (
@@ -430,7 +432,7 @@ export default function HomePage() {
         <Reveal delay={120} className="space-y-5">
           <p className="text-xs font-bold tracking-[0.18em] text-primary uppercase">For doctors</p>
           <h2 className="text-3xl font-extrabold tracking-tight md:text-4xl">Prescribe digitally. Never lose a prescription again.</h2>
-          <p className="text-lg text-muted-foreground">Issue prescriptions in seconds. Each one is linked to the patient&apos;s account, so prescribed medicines become purchasable — and Rx-only drugs stay protected.</p>
+          <p className="text-lg text-muted-foreground">Issue prescriptions in seconds. Each one is linked to the patient&apos;s account, so prescribed medicines become purchasable - and Rx-only drugs stay protected.</p>
           <ul className="space-y-2.5 text-sm font-medium">
             {["Searchable medicine database", "Validity dates on every prescription", "Full history of what you issued"].map((t) => (
               <li key={t} className="flex items-center gap-2.5"><span className="flex size-5 items-center justify-center rounded-full bg-primary/15 text-primary"><Check className="size-3" /></span>{t}</li>
@@ -493,7 +495,7 @@ export default function HomePage() {
           <div className="pointer-events-none absolute -top-20 -right-20 size-72 animate-blob rounded-full bg-white/10 blur-3xl" />
           <div className="relative space-y-6">
             <h2 className="mx-auto max-w-3xl text-3xl font-extrabold md:text-5xl">Need a medicine you can&apos;t find nearby?</h2>
-            <p className="mx-auto max-w-xl text-lg text-white/90">Search the nationwide inventory now — it takes a few seconds.</p>
+            <p className="mx-auto max-w-xl text-lg text-white/90">Search the nationwide inventory now - it takes a few seconds.</p>
             <div className="flex flex-wrap justify-center gap-3">
               <Link href="/medicines" className={cn(buttonVariants({ size: "lg", variant: "secondary" }), "h-12 px-6 text-base shadow-xl transition hover:-translate-y-0.5")}>
                 <Search /> Start searching

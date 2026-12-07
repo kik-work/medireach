@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { allow, clientKey } from "@/lib/rate-limit";
 import { buildCautionReport } from "@/lib/services/caution.service";
 import { phraseCautionReport, phrasingEnabled } from "@/lib/services/caution-phrasing.service";
+import { withDb } from "@/lib/with-db";
 
 const MAX_IDS = 20;
 
@@ -11,7 +12,7 @@ const MAX_IDS = 20;
  * Plain-language phrasing of the same retrieval-based report. null when phrasing is off
  * (no ANTHROPIC_API_KEY) or the model call failed; the caution cards stay the source of truth.
  */
-export async function POST(req: NextRequest) {
+export const POST = withDb(async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as { medicineIds?: unknown; withProfile?: unknown } | null;
   if (!body || !Array.isArray(body.medicineIds) || !body.medicineIds.every((x) => typeof x === "string")) {
     return NextResponse.json({ error: "medicineIds must be a string array" }, { status: 400 });
@@ -27,4 +28,4 @@ export async function POST(req: NextRequest) {
   const patientId = body.withProfile === true && user?.role === "patient" ? user.id : undefined;
   const report = buildCautionReport(ids, { patientId });
   return NextResponse.json({ data: await phraseCautionReport(report) }, { headers: { "Cache-Control": "private, no-store" } });
-}
+});

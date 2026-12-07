@@ -47,7 +47,7 @@ function CareJourney({ room }: { room: RoomData }) {
               )}>
                 {s.done ? <Check className="size-4" /> : i + 1}
               </span>
-              <span className={cn("text-[11px] leading-tight sm:text-xs", s.done || i === current ? "font-medium" : "text-muted-foreground")}>{s.label}</span>
+              <span className={cn("text-xs leading-tight", s.done || i === current ? "font-medium" : "text-muted-foreground")}>{s.label}</span>
             </li>
           ))}
         </ol>
@@ -82,11 +82,11 @@ function ChatPanel({ messages, meId, open, onSend }: { messages: ChatMessage[]; 
           const newDay = i === 0 || dayOf(messages[i - 1].createdAt) !== dayOf(m.createdAt);
           return (
             <div key={m.id}>
-              {newDay && <p className="py-1 text-center text-[11px] text-muted-foreground">{dayOf(m.createdAt)}</p>}
+              {newDay && <p className="py-1 text-center text-xs text-muted-foreground">{dayOf(m.createdAt)}</p>}
               <div className={cn("flex", mine ? "justify-end" : "justify-start")}>
                 <div className={cn("max-w-[80%] rounded-2xl px-3 py-2 text-sm", mine ? "rounded-br-sm bg-primary text-primary-foreground" : "rounded-bl-sm border bg-background")}>
                   <p className="whitespace-pre-wrap break-words">{m.text}</p>
-                  <p className={cn("mt-0.5 text-[10px]", mine ? "text-primary-foreground/70" : "text-muted-foreground")}>{timeOf(m.createdAt)}</p>
+                  <p className={cn("mt-0.5 text-[11px]", mine ? "text-primary-foreground/70" : "text-muted-foreground")}>{timeOf(m.createdAt)}</p>
                 </div>
               </div>
             </div>

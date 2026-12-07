@@ -145,7 +145,7 @@ export function removeStock(pharmacyId: string, medicineId: string) {
   return db.stock.length < before;
 }
 
-/** Stock summary across verified pharmacies — used on medicine cards. */
+/** Stock summary across verified pharmacies - used on medicine cards. */
 export function getStockSummary(medicineId: string) {
   const rows = db.stock.filter((s) => {
     if (s.medicineId !== medicineId || s.quantity <= 0) return false;

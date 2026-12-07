@@ -13,8 +13,9 @@ import { StatCard } from "@/components/shared/stat-card";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Avatar, ModeLabel } from "@/components/consult/parts";
 import { useDashboardData } from "@/components/dashboard/data-provider";
-import { confirmAction, EmptyState, Notice, selectClass, useFeedback } from "@/components/dashboard/shared";
+import { confirmAction, EmptyState, FilterTabs, Notice, SectionHeader, selectClass, useFeedback } from "@/components/dashboard/shared";
 import { bookableDates, formatDay, freeSlots, isActive, isLive } from "@/lib/consult";
+import { doctorImage } from "@/lib/images";
 import { SPECIALTY_NAMES } from "@/lib/specialties";
 import { cn } from "@/lib/utils";
 import type { Appointment, DoctorProfile } from "@/lib/types";
@@ -53,7 +54,7 @@ export function PatientAppointments() {
       <Card key={a.id}>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
-            <Avatar name={doctor(a.doctorId)?.name ?? "Doctor"} />
+            <Avatar name={doctor(a.doctorId)?.name ?? "Doctor"} src={doctorImage(a.doctorId, 160)} />
             <div className="min-w-0 flex-1">
               <p className="font-semibold">{doctor(a.doctorId)?.name ?? "Doctor"}</p>
               <p className="text-xs text-muted-foreground">{spec ?? "Doctor"}</p>
@@ -92,13 +93,19 @@ export function PatientAppointments() {
       <div className="space-y-6">
         {node}
         <section className="space-y-3">
-          <h2 className="font-semibold">Upcoming</h2>
-          {open.length === 0 ? <EmptyState>No upcoming appointments. Find a doctor to book one.</EmptyState> : open.map(card)}
+          <SectionHeader title="Upcoming" icon={CalendarCheck} count={open.length} />
+          {open.length === 0 ? (
+            <EmptyState icon={CalendarCheck} action={<Link href="/patient/doctors" className={buttonVariants({ size: "sm" })}><Stethoscope /> Find a doctor</Link>}>
+              No upcoming appointments. Find a doctor to book one.
+            </EmptyState>
+          ) : (
+            <div className="grid gap-4 2xl:grid-cols-2">{open.map(card)}</div>
+          )}
         </section>
         {past.length > 0 && (
           <section className="space-y-3">
-            <h2 className="font-semibold">Past</h2>
-            {past.map(card)}
+            <SectionHeader title="Past" icon={History} count={past.length} />
+            <div className="grid gap-4 2xl:grid-cols-2">{past.map(card)}</div>
           </section>
         )}
       </div>
@@ -112,15 +119,19 @@ function ResponsePanel({ a, kind, profile, onDone }: { a: Appointment; kind: "re
   // The appointment's own slot counts as free while it is being moved.
   const free = busy.filter((b) => !(b.date === a.date && b.time === a.time));
   const dates = profile ? bookableDates().filter((d) => freeSlots(profile, d, free).length > 0) : [];
-  const [date, setDate] = useState(dates[0] ?? "");
-  const [time, setTime] = useState("");
+  const [pickedDate, setDate] = useState("");
+  const [pickedTime, setTime] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // A picked date or time can be taken meanwhile: fall back to what is still free.
+  const date = dates.includes(pickedDate) ? pickedDate : dates[0] ?? "";
   const times = profile && date ? freeSlots(profile, date, free) : [];
+  const time = times.includes(pickedTime) ? pickedTime : "";
 
   async function submit() {
-    if (kind === "reschedule" && (!date || !time)) return setError("Choose the new date and time.");
+    if (kind === "reschedule" && !date) return setError("Choose the new date.");
+    if (kind === "reschedule" && !time) return setError("Choose the new time.");
     setError(null);
     setSaving(true);
     const r = await run("PATCH", `/api/appointments/${a.id}`, kind === "reschedule" ? { action: "reschedule", date, time, note } : { action: "decline", note });
@@ -132,17 +143,17 @@ function ResponsePanel({ a, kind, profile, onDone }: { a: Appointment; kind: "re
   return (
     <div className="space-y-3 rounded-lg border bg-muted/40 p-3">
       {kind === "reschedule" && (
-        dates.length === 0 ? <Notice kind="err">You have no free slots in the next 2 weeks.</Notice> : (
+        dates.length === 0 ? <Notice kind="err">You have no free times in the next 2 weeks.</Notice> : (
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor={`rs-d-${a.id}`}>New date</Label>
-              <select id={`rs-d-${a.id}`} className={selectClass} value={date} onChange={(e) => { setDate(e.target.value); setTime(""); }}>
+              <select id={`rs-d-${a.id}`} className={selectClass} value={date} onChange={(e) => { setDate(e.target.value); setTime(""); setError(null); }}>
                 {dates.map((d) => <option key={d} value={d}>{formatDay(d)}</option>)}
               </select>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={`rs-t-${a.id}`}>New time</Label>
-              <select id={`rs-t-${a.id}`} className={selectClass} value={time} onChange={(e) => setTime(e.target.value)}>
+              <select id={`rs-t-${a.id}`} className={selectClass} value={time} onChange={(e) => { setTime(e.target.value); setError(null); }}>
                 <option value="">Select time…</option>
                 {times.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
@@ -165,7 +176,8 @@ function ResponsePanel({ a, kind, profile, onDone }: { a: Appointment; kind: "re
   );
 }
 
-function PracticeProfile({ profile, status }: { profile?: DoctorProfile; status: string }) {
+/** The doctor's public practice details (specialty, fee, conditions treated) and the on-leave switch. */
+export function PracticeProfile({ profile, status }: { profile?: DoctorProfile; status: string }) {
   const { run } = useDashboardData();
   const { done, node } = useFeedback();
   const [editing, setEditing] = useState(!profile);
@@ -205,7 +217,7 @@ function PracticeProfile({ profile, status }: { profile?: DoctorProfile; status:
                 onClick={() => done(run("PATCH", "/api/doctors/me", { accepting: !profile.accepting }), profile.accepting ? "You are not taking new appointments. Patients see other doctors." : "You are taking appointments again.")}
               >
                 <span className={cn("size-2 rounded-full", profile.accepting ? "bg-emerald-500" : "bg-amber-500")} />
-                {profile.accepting ? "Taking appointments" : "On leave — turn on"}
+                {profile.accepting ? "Taking appointments" : "On leave - turn on"}
               </Button>
               {!editing && <Button variant="outline" onClick={() => setEditing(true)}><Pencil /> Edit</Button>}
             </>
@@ -266,24 +278,27 @@ export function DoctorAppointments() {
     <>
       <PageHeader title="Appointments" description="Approve a request, suggest another time, or open the consultation room to chat and call." />
       <div className="space-y-6">
-        <div className="grid gap-4 sm:grid-cols-3">
-          <StatCard label="Requests to answer" value={requests.length} icon={ClipboardList} />
-          <StatCard label="Upcoming" value={upcoming.length} icon={CalendarCheck} />
-          <StatCard label="Completed" value={d.appointments.filter((a) => a.status === "completed").length} icon={History} />
+        <div className="grid grid-cols-3 gap-3 sm:gap-4">
+          <StatCard label="Requests" value={requests.length} icon={ClipboardList} tone="amber" hint="to answer" />
+          <StatCard label="Upcoming" value={upcoming.length} icon={CalendarCheck} tone="sky" hint="approved" />
+          <StatCard label="Completed" value={d.appointments.filter((a) => a.status === "completed").length} icon={History} tone="emerald" hint="all time" />
         </div>
 
         <PracticeProfile key={profile?.doctorId ?? "new"} profile={profile} status={d.me.status} />
 
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Appointment lists">
-          {([["requests", "Requests", ClipboardList], ["upcoming", "Upcoming", CalendarClock], ["history", "History", History]] as const).map(([key, label, Icon]) => (
-            <Button key={key} role="tab" aria-selected={tab === key} variant={tab === key ? "default" : "outline"} onClick={() => { setTab(key); setPanel(null); }}>
-              <Icon /> {label} ({lists[key].length})
-            </Button>
-          ))}
-        </div>
+        <FilterTabs
+          label="Appointment lists"
+          value={tab}
+          onChange={(key) => { setTab(key); setPanel(null); }}
+          items={[
+            { key: "requests", label: "Requests", icon: ClipboardList, count: requests.length },
+            { key: "upcoming", label: "Upcoming", icon: CalendarClock, count: upcoming.length },
+            { key: "history", label: "History", icon: History, count: history.length },
+          ]}
+        />
 
         {node}
-        {lists[tab].length === 0 && <EmptyState>{empty[tab]}</EmptyState>}
+        {lists[tab].length === 0 && <EmptyState icon={CalendarCheck}>{empty[tab]}</EmptyState>}
         {lists[tab].map((a) => (
           <Card key={a.id}>
             <CardContent className="space-y-3">

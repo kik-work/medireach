@@ -6,3 +6,5 @@ import path from "node:path";
 process.env.MEDIREACH_DATA_DIR ??= fs.mkdtempSync(path.join(os.tmpdir(), "medireach-test-"));
 // The caution phrasing must never call the real API from tests.
 delete process.env.ANTHROPIC_API_KEY;
+// Tests use the JSON file database, never a real MongoDB.
+delete process.env.MONGODB_URI;

@@ -171,3 +171,114 @@ html {
   .reveal { opacity: 1; transform: none; transition: none; }
   .animate-float, .animate-blob { animation: none; }
 }
+
+/* ---- Dashboard ---- */
+
+/*
+ * Readability layer for the role dashboards (set on the DashboardShell root).
+ * Dashboards are dense: much of their detail (dates, pharmacies, doses, reasons) is secondary text,
+ * so it gets a darker grey (about 6.5:1 on white instead of 4.7:1), firmer borders,
+ * and text-xs grows from 12px to 13px. Placeholders keep the lighter grey so they never read as values.
+ */
+.dashboard-ui {
+  --muted-foreground: oklch(0.47 0 0);
+  --border: oklch(0.885 0 0);
+  --input: oklch(0.87 0 0);
+  --text-xs: 0.8125rem;
+}
+.dashboard-ui ::placeholder {
+  color: oklch(0.556 0 0);
+}
+
+/* Horizontal chip/tab rows that scroll on small screens without a visible scrollbar. */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* Keeps fixed bottom bars clear of the iOS home indicator. */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/*
+ * Tables marked .table-stack turn into one card per row below 768px.
+ * Each cell prints its column name from data-label; cells without one span the card.
+ * data-primary marks the row's title cell; data-desktop-only hides a cell on phones.
+ * These rules are unlayered on purpose so they beat the table's own utility classes
+ * (padding, nowrap, row borders); that also means utilities on a cell cannot undo them.
+ */
+@media (max-width: 767px) {
+  .table-stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .table-stack,
+  .table-stack tbody,
+  .table-stack tr,
+  .table-stack td {
+    display: block;
+    width: 100%;
+  }
+  .table-stack tbody {
+    display: grid;
+    gap: 0.75rem;
+  }
+  .table-stack tr {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    background: var(--card);
+    padding: 0.5rem 0.875rem;
+  }
+  .table-stack tr:last-child {
+    border: 1px solid var(--border);
+  }
+  .table-stack td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.5rem 0;
+    white-space: normal;
+    text-align: right;
+  }
+  .table-stack td {
+    border-top: 1px dashed var(--border);
+  }
+  .table-stack td:first-child,
+  .table-stack td[data-primary] {
+    border-top: 0;
+  }
+  .table-stack td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    text-align: left;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    color: var(--muted-foreground);
+  }
+  .table-stack td:not([data-label]) {
+    display: block;
+    text-align: left;
+  }
+  .table-stack td:empty,
+  .table-stack td[data-desktop-only] {
+    display: none;
+  }
+  .table-stack td > * {
+    min-width: 0;
+  }
+  /* The first cell is the row's title: no label, a little larger. */
+  .table-stack td[data-primary] {
+    display: block;
+    text-align: left;
+    font-size: 0.9375rem;
+  }
+}

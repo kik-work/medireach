@@ -6,6 +6,8 @@ const endpoints = [
   { method: "POST", path: "/api/auth/login", desc: "Body { identifier, password, scope? }. Sets the session cookie", access: "public" },
   { method: "POST", path: "/api/auth/signup", desc: "Patient, doctor or pharmacist. Doctors and pharmacists start pending", access: "public" },
   { method: "POST", path: "/api/auth/logout", desc: "End the session. GET /api/auth/me returns the current user", access: "public" },
+  { method: "PATCH", path: "/api/auth/me", desc: "Body { name?, city?, identifier?, currentPassword? } edits your own profile. A new email/phone needs the current password", access: "any role" },
+  { method: "POST", path: "/api/auth/password", desc: "Body { currentPassword, newPassword } changes your own password. 10 attempts per 15 minutes", access: "any role" },
   { method: "GET", path: "/api/medicines", desc: "Search catalogue. Query: q, category, rx=rx|otc, rare=1", access: "public" },
   { method: "GET", path: "/api/medicines/:slug", desc: "Single medicine", access: "public" },
   { method: "GET", path: "/api/medicines/:slug/availability", desc: "Stock by pharmacy. Query: city. Returns { nearby, national }", access: "public" },
