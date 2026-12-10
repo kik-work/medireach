@@ -7,8 +7,19 @@ export const getProfile = (doctorId: string) => db.doctorProfiles.find((p) => p.
 
 const isVerifiedDoctor = (id: string) => db.users.some((u) => u.id === id && u.role === "doctor" && u.status === "verified");
 
-/** Profiles patients may see and book: verified doctors only. */
+/** Profiles patients may book: verified doctors only. */
 export const listPublicProfiles = () => db.doctorProfiles.filter((p) => isVerifiedDoctor(p.doctorId));
+
+/** Every verified doctor patients can find. Those without a profile yet get an empty one that cannot be booked. */
+export const listDirectory = (): DoctorProfile[] => [
+  ...listPublicProfiles(),
+  ...db.users
+    .filter((u) => isVerifiedDoctor(u.id) && !getProfile(u.id))
+    .map((u) => ({
+      doctorId: u.id, specialty: "", qualifications: "", experienceYears: 0, fee: 0, bio: "", treats: [],
+      languages: [], rating: 0, accepting: false, days: [], times: [],
+    })),
+];
 
 export interface ProfileInput {
   specialty?: string;

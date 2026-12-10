@@ -35,6 +35,8 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-brand-deep: var(--brand-deep);
+  --color-brand-tint: var(--brand-tint);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -56,6 +58,8 @@
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
   --primary: oklch(0.52 0.11 180);
+  --brand-deep: oklch(0.335 0.062 188);
+  --brand-tint: oklch(0.966 0.014 186);
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
@@ -91,6 +95,8 @@
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.75 0.12 180);
+  --brand-deep: oklch(0.27 0.048 188);
+  --brand-tint: oklch(0.2 0.018 188);
   --primary-foreground: oklch(0.2 0.03 180);
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
@@ -138,40 +144,6 @@ html {
   }
 }
 
-/* ---- Motion ---- */
-.reveal {
-  opacity: 0;
-  transform: translateY(28px);
-  transition:
-    opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
-    transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
-  transition-delay: var(--reveal-delay, 0ms);
-  will-change: opacity, transform;
-}
-.reveal.is-visible {
-  opacity: 1;
-  transform: none;
-}
-
-@keyframes float-y {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-10px); }
-}
-@keyframes blob {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(24px, -18px) scale(1.08); }
-}
-@keyframes shine {
-  to { transform: translateX(250%); }
-}
-.animate-float { animation: float-y 6s ease-in-out infinite; }
-.animate-blob { animation: blob 14s ease-in-out infinite; }
-
-@media (prefers-reduced-motion: reduce), (scripting: none) {
-  .reveal { opacity: 1; transform: none; transition: none; }
-  .animate-float, .animate-blob { animation: none; }
-}
-
 /* ---- Dashboard ---- */
 
 /*
@@ -179,8 +151,16 @@ html {
  * Dashboards are dense: much of their detail (dates, pharmacies, doses, reasons) is secondary text,
  * so it gets a darker grey (about 6.5:1 on white instead of 4.7:1), firmer borders,
  * and text-xs grows from 12px to 13px. Placeholders keep the lighter grey so they never read as values.
+ *
+ * Plus Jakarta Sans draws thin at 400, most of all on Windows. It is a variable font (200-800), so every
+ * weight moves up half a step here; the font-* utilities read these variables and follow along.
  */
 .dashboard-ui {
+  --font-weight-normal: 450;
+  --font-weight-medium: 550;
+  --font-weight-semibold: 650;
+  --font-weight-bold: 750;
+  font-weight: var(--font-weight-normal);
   --muted-foreground: oklch(0.47 0 0);
   --border: oklch(0.885 0 0);
   --input: oklch(0.87 0 0);

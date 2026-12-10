@@ -4,11 +4,11 @@ import { medicineImage } from "@/lib/images";
 import { cn } from "@/lib/utils";
 import type { Medicine } from "@/lib/types";
 
-type ThumbMedicine = Pick<Medicine, "id" | "form">;
+type ThumbMedicine = Pick<Medicine, "id" | "form" | "image">;
 
 /**
- * Small square photo of a medicine for dashboard lists and pickers. It is a sample photo of the
- * dosage form, not the branded product, so its tooltip says so. Without a medicine (nothing picked
+ * Small square photo of a medicine for dashboard lists and pickers. Unless a picture was uploaded, it is a
+ * sample photo of the dosage form, not the branded product, so its tooltip says so. Without a medicine (nothing picked
  * yet, or a removed medicine) it shows a pill icon instead. The name always sits next to it, so the
  * image itself is decorative.
  */
@@ -16,10 +16,10 @@ export function MedicineThumb({ medicine, className, px = 48 }: { medicine?: Thu
   return (
     <span
       className={cn("relative inline-flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground ring-1 ring-foreground/10", className)}
-      title={medicine ? `Sample photo: ${medicine.form.toLowerCase()}` : undefined}
+      title={medicine && !medicine.image ? `Sample photo: ${medicine.form.toLowerCase()}` : undefined}
     >
       {medicine ? (
-        <Image src={medicineImage(medicine, 160)} alt="" fill sizes={`${px}px`} className="object-cover" />
+        <Image src={medicineImage(medicine, 160)} alt="" fill sizes={`${px}px`} unoptimized={Boolean(medicine.image)} className="object-cover" />
       ) : (
         <Pill className="size-1/2" aria-hidden />
       )}

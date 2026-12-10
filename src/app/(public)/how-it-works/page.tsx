@@ -8,7 +8,7 @@ const steps = [
   ["Search", "Find a medicine by brand, generic name or condition. Rare medicines show every pharmacy in the country that holds stock."],
   ["Prescription check", "Rx-only medicines can be added to the cart, but checkout needs a valid prescription issued by a verified doctor."],
   ["AI caution", "Before you order, the caution layer lists cautions, interactions between cart items, and duplicate ingredients (e.g. Napa + Ace = paracetamol twice)."],
-  ["Order", "Orders are split per pharmacy. Pay on delivery and track each order from your dashboard."],
+  ["Order", "Orders are split per pharmacy. Pay and track each order from your dashboard."],
   ["Pharmacy fulfils", "The pharmacist confirms, packs and delivers; the status updates on your dashboard."],
 ];
 

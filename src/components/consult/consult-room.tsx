@@ -2,52 +2,50 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, FilePlus, FileText, MessageSquare, Paperclip, Pill, Send, Stethoscope, Trash2, Video } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import type { LucideIcon } from "lucide-react";
+import { ArrowLeft, CalendarClock, Check, FileText, LoaderCircle, MessageSquare, Minus, Pill, Send, Stethoscope, Video } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { ModeLabel } from "@/components/consult/parts";
+import { PrescriptionDialog } from "@/components/consult/prescription-dialog";
+import { ReportsDialog, type SaveReport } from "@/components/consult/reports-dialog";
 import { DemoVideoCall } from "@/components/consult/video-call";
 import { useDashboardData } from "@/components/dashboard/data-provider";
-import { confirmAction, Notice, useFeedback } from "@/components/dashboard/shared";
+import { useDecision } from "@/components/dashboard/decision-dialog";
+import { Callout, confirmAction, Notice, useFeedback } from "@/components/dashboard/shared";
 import { api } from "@/lib/api";
-import { formatDay, isLive, type RoomData } from "@/lib/consult";
+import { careSteps, formatDay, isLive, MODE_LABEL, needsUpload, reportStatus, reportTitle, type RoomData } from "@/lib/consult";
+import { isPrescriptionValid } from "@/lib/rules";
 import { SPECIALTIES } from "@/lib/specialties";
 import { cn } from "@/lib/utils";
-import type { ChatMessage, MedicalReport } from "@/lib/types";
+import type { ChatMessage } from "@/lib/types";
 
 const POLL_MS = 3000;
 
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" });
 
-/** The five steps of one consultation, as a tracker. */
+/** The five steps of one consultation, as a tracker. A list on phones, a row on wider screens. */
 function CareJourney({ room }: { room: RoomData }) {
-  const { appointment: a } = room;
-  const steps = [
-    { label: "Appointment booked", done: true },
-    { label: "Video or chat consultation", done: a.status === "completed" },
-    { label: "Test reports", done: room.reports.length > 0 },
-    { label: "Digital prescription", done: room.prescriptions.length > 0 },
-    { label: "Medicine order", done: room.ordered },
-  ];
-  const current = steps.findIndex((s) => !s.done);
   return (
     <Card>
       <CardContent>
-        <ol className="grid grid-cols-5 gap-2" aria-label="Consultation progress">
-          {steps.map((s, i) => (
-            <li key={s.label} className="flex flex-col items-center gap-1.5 text-center" aria-current={i === current ? "step" : undefined}>
+        <ol className="grid gap-3 sm:grid-cols-5 sm:gap-2" aria-label="Consultation progress">
+          {careSteps(room).map(({ label, state, detail }, i) => (
+            <li key={label} className="flex items-center gap-3 sm:flex-col sm:gap-1.5 sm:text-center" aria-current={state === "current" ? "step" : undefined}>
               <span className={cn(
-                "flex size-7 items-center justify-center rounded-full border text-xs font-semibold",
-                s.done ? "border-primary bg-primary text-primary-foreground" : i === current ? "border-primary text-primary" : "text-muted-foreground",
+                "flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-semibold",
+                state === "done" ? "border-primary bg-primary text-primary-foreground" : state === "current" ? "border-primary text-primary" : "text-muted-foreground",
+                state === "skipped" && "border-dashed",
               )}>
-                {s.done ? <Check className="size-4" /> : i + 1}
+                {state === "done" ? <Check className="size-4" aria-label="Done" /> : state === "skipped" ? <Minus className="size-4" aria-hidden /> : i + 1}
               </span>
-              <span className={cn("text-xs leading-tight", s.done || i === current ? "font-medium" : "text-muted-foreground")}>{s.label}</span>
+              <span className="text-xs leading-tight">
+                <span className={cn("block", state === "done" || state === "current" ? "font-medium" : "text-muted-foreground")}>{label}</span>
+                {detail && <span className={cn("mt-1 block", state === "current" ? "text-primary" : "text-muted-foreground")}>{detail}</span>}
+              </span>
             </li>
           ))}
         </ol>
@@ -59,6 +57,7 @@ function CareJourney({ room }: { room: RoomData }) {
 function ChatPanel({ messages, meId, open, onSend }: { messages: ChatMessage[]; meId: string; open: boolean; onSend: (text: string) => Promise<string | null> }) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -67,8 +66,10 @@ function ChatPanel({ messages, meId, open, onSend }: { messages: ChatMessage[]; 
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!text.trim()) return;
+    if (sending || !text.trim()) return;
+    setSending(true);
     const err = await onSend(text);
+    setSending(false);
     setError(err);
     if (!err) setText("");
   }
@@ -84,7 +85,7 @@ function ChatPanel({ messages, meId, open, onSend }: { messages: ChatMessage[]; 
             <div key={m.id}>
               {newDay && <p className="py-1 text-center text-xs text-muted-foreground">{dayOf(m.createdAt)}</p>}
               <div className={cn("flex", mine ? "justify-end" : "justify-start")}>
-                <div className={cn("max-w-[80%] rounded-2xl px-3 py-2 text-sm", mine ? "rounded-br-sm bg-primary text-primary-foreground" : "rounded-bl-sm border bg-background")}>
+                <div className={cn("max-w-[min(80%,36rem)] rounded-2xl px-3 py-2 text-sm", mine ? "rounded-br-sm bg-primary text-primary-foreground" : "rounded-bl-sm border bg-background")}>
                   <p className="whitespace-pre-wrap break-words">{m.text}</p>
                   <p className={cn("mt-0.5 text-[11px]", mine ? "text-primary-foreground/70" : "text-muted-foreground")}>{timeOf(m.createdAt)}</p>
                 </div>
@@ -94,104 +95,50 @@ function ChatPanel({ messages, meId, open, onSend }: { messages: ChatMessage[]; 
         })}
       </div>
       {error && <Notice kind="err">{error}</Notice>}
-      <form onSubmit={submit} className="flex gap-2">
-        <Input className="h-10" value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} disabled={!open} placeholder={open ? "Type a message…" : "Chat is closed"} aria-label="Message" />
-        <Button type="submit" className="h-10" disabled={!open || !text.trim()}><Send /> <span className="hidden sm:inline">Send</span></Button>
+      <form onSubmit={submit} className="flex gap-2" aria-busy={sending}>
+        {/* readOnly, not disabled, while sending: the box keeps focus for the next message. */}
+        <Input className="h-10" value={text} readOnly={sending} onChange={(e) => setText(e.target.value)} maxLength={1000} disabled={!open} placeholder={open ? "Type a message…" : "Chat is closed"} aria-label="Message" />
+        <Button type="submit" className="h-10" disabled={!open || sending || !text.trim()}>
+          {sending ? <LoaderCircle className="animate-spin" /> : <Send />} <span className="hidden sm:inline">{sending ? "Sending…" : "Send"}</span>
+        </Button>
       </form>
     </div>
   );
 }
 
-const MAX_REPORT_BYTES = 3 * 1024 * 1024;
-const REPORT_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
-
-function ReportsCard({ appointmentId, reports, isPatient, canAttach, hints, onAdd, onRemove }: {
-  appointmentId: string; reports: MedicalReport[]; isPatient: boolean; canAttach: boolean; hints: string[];
-  onAdd: (fileName: string, fileData: string, note: string) => Promise<string | null>; onRemove: (id: string) => Promise<void>;
-}) {
-  const [fileName, setFileName] = useState("");
-  const [fileData, setFileData] = useState("");
-  const [note, setNote] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  // New key = empty file input after a successful upload.
-  const [formKey, setFormKey] = useState(0);
-
-  /** Reads the chosen photo/PDF into a data URL; the server checks its type and size again. */
-  function pickFile(file: File | undefined) {
-    setFileName("");
-    setFileData("");
-    if (!file) return;
-    if (!REPORT_TYPES.includes(file.type)) return setError("Attach a JPEG, PNG, WebP photo or a PDF.");
-    if (file.size > MAX_REPORT_BYTES) return setError("The file is larger than 3 MB.");
-    setError(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      setFileName(file.name);
-      setFileData(String(reader.result));
-    };
-    reader.onerror = () => setError("The file could not be read.");
-    reader.readAsDataURL(file);
-  }
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!fileName || !fileData) return setError("Choose a file first.");
-    setBusy(true);
-    const err = await onAdd(fileName, fileData, note);
-    setBusy(false);
-    setError(err);
-    if (!err) { setFileName(""); setFileData(""); setNote(""); setFormKey((k) => k + 1); }
-  }
-
+/** Opens one of the room's pop-ups. `todo` = how many items wait for this person; it replaces the total. */
+function RoomButton({ icon: Icon, label, total, todo, todoLabel, onClick }: { icon: LucideIcon; label: string; total: number; todo: number; todoLabel: string; onClick: () => void }) {
   return (
-    <Card>
-      <CardHeader><CardTitle className="flex items-center gap-2"><FileText className="size-4 text-primary" /> Test reports</CardTitle></CardHeader>
-      <CardContent className="space-y-3 text-sm">
-        {reports.length === 0 ? (
-          <p className="text-muted-foreground">{isPatient ? "No reports attached yet." : "The patient has not attached any report."}</p>
-        ) : (
-          <ul className="divide-y rounded-lg border">
-            {reports.map((r) => (
-              <li key={r.id} className="flex items-center gap-2 p-2.5">
-                <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1">
-                  {r.fileType ? (
-                    <a href={`/api/appointments/${appointmentId}/reports/${r.id}`} target="_blank" rel="noopener noreferrer" className="block truncate font-medium text-primary hover:underline">{r.fileName}</a>
-                  ) : (
-                    <span className="block truncate font-medium">{r.fileName}</span>
-                  )}
-                  <span className="block truncate text-xs text-muted-foreground">{r.uploadedAt}{r.note ? ` · ${r.note}` : ""}</span>
-                </span>
-                {isPatient && canAttach && <Button size="icon-sm" variant="ghost" onClick={() => onRemove(r.id)} aria-label={`Remove ${r.fileName}`}><Trash2 /></Button>}
-              </li>
-            ))}
-          </ul>
-        )}
-        {isPatient && canAttach && (
-          <form key={formKey} onSubmit={submit} className="space-y-2" noValidate>
-            {hints.length > 0 && <p className="text-xs text-muted-foreground">This doctor usually asks for: {hints.join(", ")}.</p>}
-            <Input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="h-10 pt-1.5" aria-label="Report file" onChange={(e) => pickFile(e.target.files?.[0])} />
-            <Input className="h-9" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Note, e.g. done last week (optional)" aria-label="Note" />
-            {error && <Notice kind="err">{error}</Notice>}
-            <Button type="submit" size="sm" disabled={busy}><Paperclip /> {busy ? "Uploading…" : "Attach report"}</Button>
-            <p className="text-xs text-muted-foreground">JPEG, PNG, WebP or PDF, up to 3 MB. Only you and your doctor can open it.</p>
-          </form>
-        )}
-      </CardContent>
-    </Card>
+    <Button variant="outline" className="h-9 px-3" onClick={onClick} aria-haspopup="dialog">
+      <Icon className="text-primary" /> {label}
+      {total > 0 && (
+        <span className={cn("rounded-full px-1.5 py-0.5 text-xs leading-none font-semibold tabular-nums", todo > 0 ? "bg-amber-500 text-amber-950" : "bg-primary/10 text-primary")}>
+          {todo || total}{todo > 0 && <span className="sr-only"> {todoLabel}</span>}
+        </span>
+      )}
+    </Button>
   );
 }
 
 export function ConsultRoom({ id }: { id: string }) {
-  const { me, users, medicines, doctorProfiles, run } = useDashboardData();
+  const { me, users, doctorProfiles, run } = useDashboardData();
   const { show, node } = useFeedback();
+  const report = useDecision();
   const [room, setRoom] = useState<RoomData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"chat" | "video" | null>(null);
+  const [dialog, setDialog] = useState<"reports" | "prescription" | null>(null);
+
+  // Number of the newest load that was sent, and of the newest one on screen.
+  const sent = useRef(0);
+  const shown = useRef(0);
 
   const load = useCallback(async () => {
+    const call = ++sent.current;
     const r = await api<RoomData>("GET", `/api/appointments/${id}`);
+    // A slow answer must not put an older state back on screen.
+    if (call < shown.current) return;
+    shown.current = call;
     if (r.ok) {
       setRoom(r.data);
       setError(null);
@@ -203,8 +150,14 @@ export function ConsultRoom({ id }: { id: string }) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount
     void load();
-    const timer = setInterval(() => { if (!document.hidden) void load(); }, POLL_MS);
-    return () => clearInterval(timer);
+    const refresh = () => { if (!document.hidden) void load(); };
+    const timer = setInterval(refresh, POLL_MS);
+    // Coming back to the tab shows what the other person did meanwhile, at once.
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [load]);
 
   if (!room) {
@@ -222,18 +175,22 @@ export function ConsultRoom({ id }: { id: string }) {
   const live = isLive(a);
   const closed = a.status === "declined" || a.status === "cancelled";
   const view = tab ?? a.mode;
-  const medicine = (mid: string) => medicines.find((m) => m.id === mid);
 
-  /** Status changes also refresh the dashboard lists. PATCH answers with the new room. */
+  /** Status changes also refresh the dashboard lists. */
   async function patch(body: object, okText?: string) {
-    const r = await run<RoomData>("PATCH", `/api/appointments/${id}`, body);
+    const r = await run("PATCH", `/api/appointments/${id}`, body);
     if (r.ok) {
-      setRoom(r.data);
+      await load();
       if (okText) show("ok", okText);
     } else {
       show("err", r.error);
     }
     return r;
+  }
+
+  async function approve() {
+    const r = await report(run("PATCH", `/api/appointments/${id}`, { action: "approve" }), { loading: "Approving appointment…", success: "Appointment approved." });
+    if (r.ok) await load();
   }
 
   async function sendMessage(text: string) {
@@ -242,25 +199,31 @@ export function ConsultRoom({ id }: { id: string }) {
     return r.ok ? null : r.error;
   }
 
-  async function addReport(fileName: string, fileData: string, note: string) {
-    const r = await api("POST", `/api/appointments/${id}/reports`, { fileName, fileData, note });
+  const saveReport: SaveReport = async (method, path, body) => {
+    const r = await api(method, `/api/appointments/${id}/reports${path}`, body);
     if (r.ok) await load();
     return r.ok ? null : r.error;
-  }
+  };
 
-  async function removeReport(reportId: string) {
-    const r = await api("DELETE", `/api/appointments/${id}/reports/${reportId}`);
-    if (r.ok) await load();
-  }
+  // What waits for this person: files to upload (patient), or files to read (doctor).
+  const waiting = closed ? [] : room.reports.filter((r) => (isDoctor ? reportStatus(r) === "uploaded" || r.status === "reviewing" : needsUpload(r)));
+  const waitingNames = waiting.map(reportTitle).join(", ");
+  const plural = waiting.length === 1 ? "" : "s";
+  const toOrder = isDoctor || room.ordered ? 0 : room.prescriptions.filter(isPrescriptionValid).length;
 
   return (
     <>
       <PageHeader
         title={`Consultation with ${other}`}
-        description={`${formatDay(a.date)} at ${a.time} · ${a.reason}`}
+        description={`${formatDay(a.date)} at ${a.time} · ${MODE_LABEL[a.mode]} · ${a.reason}`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={a.status} />
+            {isDoctor && live && (
+              <Button variant="outline" onClick={() => confirmAction("Mark this consultation as completed? Chat and video will close.") && patch({ action: "complete" }, "Consultation completed.")}>
+                <Check /> Mark completed
+              </Button>
+            )}
             <Link href={base} className={buttonVariants({ variant: "outline" })}><ArrowLeft /> Appointments</Link>
           </div>
         }
@@ -268,95 +231,73 @@ export function ConsultRoom({ id }: { id: string }) {
       <div className="space-y-6">
         <CareJourney room={room} />
         {node}
-        {a.doctorNote && <p className="rounded-lg border-l-2 border-primary bg-muted/50 px-3 py-2 text-sm">{isDoctor ? "Your note" : "Doctor"}: {a.doctorNote}</p>}
-        {a.previous && <p className="text-sm text-muted-foreground">This visit was moved from {formatDay(a.previous.date)}, {a.previous.time}.</p>}
-
-        <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-          <Card>
-            <CardContent className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <Button variant={view === "chat" ? "default" : "outline"} onClick={() => setTab("chat")}><MessageSquare /> Chat</Button>
-                <Button variant={view === "video" ? "default" : "outline"} onClick={() => setTab("video")}>
-                  <Video /> Video call {a.callActive && <span className="size-2 animate-pulse rounded-full bg-emerald-500" aria-label="Call in progress" />}
-                </Button>
-                <span className="ml-auto text-sm text-muted-foreground"><ModeLabel mode={a.mode} /> requested</span>
-              </div>
-
-              {!live && (
-                <div className="space-y-3 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-                  {a.status === "requested" && <p>{isDoctor ? "Approve this request to open chat and video." : "Chat and video open after the doctor approves your request. You can attach test reports now."}</p>}
-                  {a.status === "completed" && <p>This consultation is completed. The chat history stays here for your records.</p>}
-                  {closed && <p>This appointment is {a.status}.</p>}
-                  {a.status === "requested" && isDoctor && (
-                    <Button size="sm" onClick={() => patch({ action: "approve" }, "Appointment approved.")}><Check /> Approve now</Button>
-                  )}
-                  {closed && !isDoctor && profile && (
-                    <Link href={`/patient/doctors?specialty=${encodeURIComponent(profile.specialty)}`} className={buttonVariants({ size: "sm" })}><Stethoscope /> Book another {profile.specialty} doctor</Link>
-                  )}
-                </div>
-              )}
-
-              {/* Both stay mounted so a running call survives a switch to the chat tab. */}
-              {(live || a.status === "completed") && (
-                <div className={view === "chat" || !live ? "" : "hidden"}>
-                  <ChatPanel messages={room.messages} meId={me.id} open={live} onSend={sendMessage} />
-                </div>
-              )}
-              {live && (
-                <div className={view === "video" ? "" : "hidden"}>
-                  <DemoVideoCall
-                    otherName={other}
-                    active={Boolean(a.callActive)}
-                    onStart={async () => { await patch({ action: "start-call" }); }}
-                    onEnd={async () => { await patch({ action: "end-call" }); }}
-                  />
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <div className="space-y-6">
-            <ReportsCard appointmentId={id} reports={room.reports} isPatient={!isDoctor} canAttach={!closed} hints={hints} onAdd={addReport} onRemove={removeReport} />
-
-            <Card>
-              <CardHeader><CardTitle className="flex items-center gap-2"><Pill className="size-4 text-primary" /> Prescription</CardTitle></CardHeader>
-              <CardContent className="space-y-3 text-sm">
-                {room.prescriptions.length === 0 && (
-                  <p className="text-muted-foreground">{isDoctor ? "No prescription written for this visit yet." : "Your doctor will add a digital prescription here after the consultation."}</p>
-                )}
-                {room.prescriptions.map((rx) => (
-                  <div key={rx.id} className="space-y-2 rounded-lg border p-2.5">
-                    <p className="flex flex-wrap items-center gap-2 font-medium">{rx.id} {room.ordered && <Badge variant="secondary">Ordered</Badge>}<span className="ml-auto text-xs font-normal text-muted-foreground">valid until {rx.validUntil}</span></p>
-                    {rx.diagnosis && <p className="text-muted-foreground">Diagnosis: {rx.diagnosis}</p>}
-                    <ul className="space-y-1">
-                      {rx.items.map((i) => (
-                        <li key={i.medicineId} className="flex flex-wrap justify-between gap-x-3">
-                          <span>{medicine(i.medicineId) ? `${medicine(i.medicineId)!.brand} ${medicine(i.medicineId)!.strength}` : "Removed medicine"}</span>
-                          <span className="text-muted-foreground">{i.dose} · {i.days} days</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-                {!isDoctor && room.prescriptions.length > 0 && !room.ordered && (
-                  <Link href="/patient/prescriptions" className={buttonVariants({ className: "w-full" })}><Pill /> Order these medicines</Link>
-                )}
-                {isDoctor && (live || a.status === "completed") && (
-                  <Link href={`/doctor/prescriptions/new?patientId=${a.patientId}&appointmentId=${a.id}`} className={buttonVariants({ variant: room.prescriptions.length ? "outline" : "default", className: "w-full" })}>
-                    <FilePlus /> {room.prescriptions.length ? "Write another prescription" : "Write prescription"}
-                  </Link>
-                )}
-              </CardContent>
-            </Card>
-
-            {isDoctor && live && (
-              <Button variant="outline" className="w-full" onClick={() => confirmAction("Mark this consultation as completed? Chat and video will close.") && patch({ action: "complete" }, "Consultation completed.")}>
-                <Check /> Mark consultation completed
-              </Button>
-            )}
+        {(a.doctorNote || a.previous) && (
+          <div className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:gap-5">
+            {a.doctorNote && <p className="min-w-0 rounded-lg border-l-2 border-primary bg-muted/50 px-3 py-2 [overflow-wrap:anywhere]">{isDoctor ? "Your note" : "Doctor"}: {a.doctorNote}</p>}
+            {a.previous && <p className="flex shrink-0 items-center gap-2 text-muted-foreground"><CalendarClock className="size-4 shrink-0" /> This visit was moved from {formatDay(a.previous.date)}, {a.previous.time}.</p>}
           </div>
-        </div>
+        )}
+
+        {waiting.length > 0 && (
+          <Callout
+            tone={isDoctor ? "info" : "warn"}
+            icon={FileText}
+            title={isDoctor ? `${waiting.length} test report${plural} to check` : `Your doctor is waiting for ${waiting.length} test report${plural}`}
+            action={<Button onClick={() => setDialog("reports")}>{isDoctor ? "Review" : "Upload now"}</Button>}
+          >
+            {waitingNames}
+          </Callout>
+        )}
+
+        <Card>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button className="h-9 px-3" variant={view === "chat" ? "default" : "outline"} onClick={() => setTab("chat")}><MessageSquare /> Chat</Button>
+              <Button className="h-9 px-3" variant={view === "video" ? "default" : "outline"} onClick={() => setTab("video")}>
+                <Video /> Video call {a.callActive && <span className="size-2 animate-pulse rounded-full bg-emerald-500" aria-label="Call in progress" />}
+              </Button>
+              <div className="flex flex-wrap gap-2 sm:ml-auto">
+                <RoomButton icon={FileText} label="Test reports" total={room.reports.length} todo={waiting.length} todoLabel={isDoctor ? "to check" : "to upload"} onClick={() => setDialog("reports")} />
+                <RoomButton icon={Pill} label="Prescription" total={room.prescriptions.length} todo={toOrder} todoLabel="to order" onClick={() => setDialog("prescription")} />
+              </div>
+            </div>
+
+            {!live && (
+              <div className="space-y-3 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+                {a.status === "requested" && <p>{isDoctor ? "Approve this request to open chat and video." : "Chat and video open after the doctor approves your request. You can attach test reports now."}</p>}
+                {a.status === "completed" && <p>This consultation is completed. The chat history stays here for your records.</p>}
+                {closed && <p>This appointment is {a.status}.</p>}
+                {a.status === "requested" && isDoctor && (
+                  <Button size="sm" onClick={approve}><Check /> Approve now</Button>
+                )}
+                {closed && !isDoctor && profile && (
+                  <Link href={`/patient/doctors?specialty=${encodeURIComponent(profile.specialty)}`} className={buttonVariants({ size: "sm" })}><Stethoscope /> Book another {profile.specialty} doctor</Link>
+                )}
+              </div>
+            )}
+
+            {/* Both stay mounted so a running call survives a switch to the chat tab. */}
+            {(live || a.status === "completed") && (
+              <div className={view === "chat" || !live ? "" : "hidden"}>
+                <ChatPanel messages={room.messages} meId={me.id} open={live} onSend={sendMessage} />
+              </div>
+            )}
+            {live && (
+              <div className={view === "video" ? "" : "hidden"}>
+                <DemoVideoCall
+                  otherName={other}
+                  active={Boolean(a.callActive)}
+                  onStart={async () => { await patch({ action: "start-call" }); }}
+                  onEnd={async () => { await patch({ action: "end-call" }); }}
+                />
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
+
+      <ReportsDialog open={dialog === "reports"} onOpenChange={(open) => setDialog(open ? "reports" : null)} room={room} isDoctor={isDoctor} hints={hints} save={saveReport} />
+      <PrescriptionDialog open={dialog === "prescription"} onOpenChange={(open) => setDialog(open ? "prescription" : null)} room={room} isDoctor={isDoctor} onIssued={load} />
     </>
   );
 }

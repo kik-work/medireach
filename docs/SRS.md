@@ -135,8 +135,9 @@ Each requirement has an ID used in the use cases ([USE-CASES.md](USE-CASES.md)) 
 | FR-V1 | The doctor finder matches a patient's words to specialties from a curated table. It points to a kind of doctor and never diagnoses. |
 | FR-V2 | A patient books a video or chat consultation in one of the doctor's free slots. The doctor approves, reschedules or declines. |
 | FR-V3 | Chat is saved; the video call is a demonstration only. |
-| FR-V4 | The patient attaches test reports (stored files, up to 10 per appointment). Only the patient and that appointment's doctor can open them. |
-| FR-V5 | The doctor can issue a prescription linked to the consultation. |
+| FR-V4 | The doctor assigns tests and the patient uploads their reports (stored files). A patient can also attach up to 10 reports on their own. Only the patient and that appointment's doctor can view or download them. |
+| FR-V5 | The doctor can issue a prescription linked to the consultation. The patient sees it in the consultation and under My prescriptions. |
+| FR-V6 | An assigned test has a lifecycle that both sides see: assigned, uploaded, in review, doctor checked. The doctor can ask for a new copy with a reason. The patient can replace the file until the doctor starts the review. |
 
 ### 3.9 Administration (FR-M)
 

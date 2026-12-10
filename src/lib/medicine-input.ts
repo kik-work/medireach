@@ -1,4 +1,5 @@
 import type { Interaction, Medicine } from "@/lib/types";
+import { parseDataUrl } from "@/lib/uploads";
 import type { MedicineInput } from "@/lib/services/medicine.service";
 
 const FORMS: Medicine["form"][] = ["Tablet", "Capsule", "Syrup", "Injection"];
@@ -18,6 +19,8 @@ export function cleanMedicine(raw: Record<string, unknown>): { ok: true; value: 
   if (missing) return { ok: false, error: `${missing[0].toUpperCase()}${missing.slice(1)} is required.` };
   const price = Number(raw.price);
   if (!(price >= 0)) return { ok: false, error: "Price must be 0 or more." };
+  // Only a pharmacist's proposal has one: the units they can sell once it is approved.
+  const quantity = Math.floor(Number(raw.quantity));
   const form = str("form") as Medicine["form"];
   if (!FORMS.includes(form)) return { ok: false, error: "Choose a form." };
   const ingredients = (Array.isArray(raw.ingredients) ? raw.ingredients : String(raw.ingredients ?? "").split(/[\n,]/))
@@ -37,8 +40,18 @@ export function cleanMedicine(raw: Record<string, unknown>): { ok: true; value: 
       rare: raw.rare === true || raw.rare === "on",
       price,
       ...(ingredients.length && { ingredients }),
+      ...(quantity > 0 && { submittedQuantity: quantity }),
     },
   };
+}
+
+/** Validates `imageData` of a create or edit request: a data URL is a new picture, null removes the stored one, absent keeps it. */
+export function cleanMedicineImage(imageData: unknown): { ok: true; value: { type: string; bytes: Buffer } | null | undefined } | { ok: false; error: string } {
+  if (imageData === undefined || imageData === null) return { ok: true, value: imageData };
+  const file = parseDataUrl(imageData);
+  if (!file.ok) return { ok: false, error: file.error };
+  if (!file.type.startsWith("image/")) return { ok: false, error: "The picture must be a JPEG, PNG or WebP photo." };
+  return { ok: true, value: { type: file.type, bytes: file.bytes } };
 }
 
 export interface MedicineReviewInput {

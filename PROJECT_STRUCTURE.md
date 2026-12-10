@@ -10,8 +10,8 @@ src/
 │   ├── (public)/             Public site: home, medicines, medicines/[slug], pharmacies, cart, login, signup, how-it-works
 │   ├── patient/              Patient dashboard: overview, prescriptions, orders, refills, doctors, appointments
 │   ├── doctor/               Doctor dashboard: overview, prescriptions, new prescription, medicine review, appointments
-│   ├── pharmacist/           Pharmacist dashboard: overview, inventory, orders, pharmacy profile
-│   ├── admin/                Admin panel: overview, verifications, medicines, pharmacies, orders, api-docs (own login)
+│   ├── pharmacist/           Pharmacist dashboard: overview, inventory, orders, refill orders, pharmacy profile
+│   ├── admin/                Admin panel: overview, doctors, pharmacies, prescriptions, patients, medicines, orders, api-docs (own login)
 │   └── api/                  REST route handlers (see /admin/api-docs)
 ├── components/
 │   ├── ui/                   shadcn/ui primitives
@@ -43,21 +43,24 @@ Request flow: `page / route handler → service → data/db`. UI never touches d
 ## Orders and payment
 
 - `placeOrder` creates one order per pharmacy. Rx-only lines need a valid prescription. A pharmacy that cannot cover every line gets a pre-order and no stock is taken.
-- Payment is simulated in `services/payment.service.ts`: cash on delivery (paid when the pharmacist marks the order delivered), bKash or card (paid at checkout). Only the method, last 4 digits and a generated reference are stored. Cancelling refunds a prepaid order.
+- Payment is simulated in `services/payment.service.ts`: bKash or card (paid at checkout), or pay after order (`cod`): the patient presses Pay in My orders and enters the total. Only the method, last 4 digits and a generated reference are stored. Cancelling refunds a paid order.
+- Order steps: placed (or pre-order) → paid → confirmed → packed → delivered. The admin or the pharmacist moves a paid order one step at a time; an unpaid order can only be cancelled. The patient can cancel only before paying.
 
 ## Refills
 
-A refill is a chronic-medicine subscription. By default the patient confirms each order. With `autoOrder` on, `runDueRefills` places the order on the due date (cash on delivery). It runs hourly from `instrumentation.ts` and whenever the patient opens their dashboard or refill list. A failed attempt (for example, an expired prescription) is saved in `lastError`, shown to the patient, and retried the next day.
+A refill is a chronic-medicine subscription. By default the patient confirms each order. With `autoOrder` on, `runDueRefills` places the order on the due date (the patient pays it in My orders). It runs hourly from `instrumentation.ts` and whenever the patient opens their dashboard or refill list. A failed attempt (for example, an expired prescription) is saved in `lastError`, shown to the patient, and retried the next day.
 
 ## Consultation module
 
-Patient flow: find a doctor (AI finder or browse by specialty) → book → chat or demo video call → attach test reports → doctor writes a digital prescription → patient orders the medicine.
+Patient flow: find a doctor (AI finder or browse by specialty) → book → chat or demo video call → doctor assigns tests, patient uploads the reports, doctor checks them → doctor writes a digital prescription → patient orders the medicine.
 
 - Patient pages: `/patient/doctors`, `/patient/appointments`, `/patient/appointments/[id]` (consultation room).
 - Doctor pages: `/doctor/appointments` (approve, reschedule, decline, practice profile), `/doctor/appointments/[id]`.
 - Each specialty has several seeded doctors (`lib/data/doctors.ts`). A doctor who is on leave or fully booked stays listed, and the patient sees the others next to them.
 - The finder (`services/triage.service.ts`) matches words to the curated table in `lib/specialties.ts`. It points to a kind of doctor and never diagnoses.
 - Chat is real (saved, polled every 3 s). The video call is a demo: no audio or video is sent. Test reports are stored (JPEG, PNG, WebP or PDF, up to 3 MB) and only the patient and doctor of the appointment can open them.
+- Test reports and prescriptions open from two buttons in the consultation room (`components/consult/reports-dialog.tsx`, `prescription-dialog.tsx`). A report's `status` is `requested` (assigned by the doctor) → `uploaded` → `reviewing` → `checked`, or `reupload` when the doctor wants a new copy. A report without a status counts as `uploaded`.
+- The tracker at the top of the room (`careSteps` in `lib/consult.ts`) is worked out from the saved records, so the doctor and the patient always see the same steps: booked once approved; consulted once both wrote in the chat, both joined the call, or the doctor completed the visit; tests once every report is checked (skipped when the doctor prescribes without one); prescription once issued; order once placed.
 
 ## Medicine approval
 

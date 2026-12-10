@@ -1,6 +1,7 @@
 import { AI_DISCLAIMER } from "@/lib/constants";
 import { EMERGENCY_NOTICE, EMERGENCY_TERMS, SPECIALTIES, type Specialty } from "@/lib/specialties";
-import { listPublicProfiles } from "./doctor.service";
+import { listDirectory, listPublicProfiles } from "./doctor.service";
+import { getUser } from "./user.service";
 
 export interface SpecialtyMatch {
   specialty: string;
@@ -17,6 +18,8 @@ export interface TriageResult {
   query: string;
   /** Set when the text mentions a possible emergency. */
   emergency: string | null;
+  /** Verified doctors found by name, city or specialty, or by a condition they treat when no specialty matched. */
+  doctorIds: string[];
   matches: SpecialtyMatch[];
   /** true when nothing matched and General Medicine is suggested as the safe first step. */
   fallback: boolean;
@@ -43,10 +46,29 @@ function rankDoctors(specialty: Specialty, text: string) {
     .map((p) => p.doctorId);
 }
 
+/** Lowercase words of a text, in any script. */
+const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+
+/** Words typed around a name that say nothing about which doctor is meant. */
+const TITLES = ["dr", "doctor", "doctors"];
+
+/** Verified doctors whose details hold every word of the text, e.g. "dr lutfun" or "cardiology dhaka". */
+function searchDoctors(text: string, withConditions: boolean): string[] {
+  const words = wordsOf(text).filter((w) => !TITLES.includes(w));
+  if (words.length === 0) return [];
+  return listDirectory()
+    .filter((p) => {
+      const user = getUser(p.doctorId);
+      const details = wordsOf([user?.name, user?.city, p.specialty, ...(withConditions ? p.treats : [])].join(" "));
+      return words.every((w) => details.some((d) => d.startsWith(w)));
+    })
+    .map((p) => p.doctorId);
+}
+
 /**
  * AI doctor finder (retrieval, not free generation).
  * Matches the patient's words to the curated specialty table and lists every verified doctor of the
- * best matches. It never diagnoses; it only points to the kind of doctor to see.
+ * best matches, plus the doctors found by name. It never diagnoses; it only points to the kind of doctor to see.
  */
 export function findDoctors(rawQuery: string): TriageResult {
   const query = rawQuery.trim().slice(0, 300);
@@ -57,13 +79,15 @@ export function findDoctors(rawQuery: string): TriageResult {
     .sort((a, b) => b.matched.length - a.matched.length)
     .slice(0, 3);
 
-  const fallback = scored.length === 0;
+  const doctorIds = searchDoctors(text, scored.length === 0);
+  const fallback = scored.length === 0 && doctorIds.length === 0;
   const picks = fallback ? [{ s: SPECIALTIES[0], matched: [] as string[] }] : scored;
 
   return {
     query,
     emergency: hits(text, EMERGENCY_TERMS).length > 0 ? EMERGENCY_NOTICE : null,
     fallback,
+    doctorIds,
     matches: picks.map(({ s, matched }) => ({
       specialty: s.name,
       blurb: s.blurb,

@@ -97,22 +97,28 @@ export function deletePrescription(id: string) {
 export const listPendingUploads = () =>
   db.prescriptions.filter((r) => r.uploaded && r.review?.status === "pending").sort((a, b) => a.id.localeCompare(b.id));
 
+const REVIEW_STATUS = { approve: "approved", reject: "rejected", suspend: "suspended" } as const;
+
 export type RxReviewResult = { ok: true; value: Prescription } | { ok: false; error: string; status: number };
 
 /**
  * An admin checks an uploaded copy against its file.
  * Approve: its medicines become purchasable while it is in date. Reject: the patient sees the reason.
+ * Suspend: takes an approval back, so the medicines lock again. Approving a suspended copy reinstates it.
  */
 export function reviewPrescription(id: string, admin: User, decision: unknown, note: unknown): RxReviewResult {
   if (admin.role !== "admin") return { ok: false, error: "Only an admin can review uploaded prescriptions.", status: 403 };
   const rx = getPrescription(id);
   if (!rx || !rx.uploaded) return { ok: false, error: "Uploaded prescription not found.", status: 404 };
-  if (decision !== "approve" && decision !== "reject") return { ok: false, error: "Choose approve or reject.", status: 422 };
+  if (decision !== "approve" && decision !== "reject" && decision !== "suspend") return { ok: false, error: "Choose approve, reject or suspend.", status: 422 };
+  if (decision === "suspend" && rx.review?.status !== "approved") return { ok: false, error: "Only an approved prescription can be suspended.", status: 409 };
   const reason = typeof note === "string" ? note.trim().slice(0, 300) : "";
   if (decision === "reject" && !reason) return { ok: false, error: "Give the patient a reason for the rejection.", status: 422 };
-  if (decision === "approve" && !rx.fileType) return { ok: false, error: "No file is stored, so there is nothing to check. Reject it instead.", status: 422 };
+  if (decision === "suspend" && !reason) return { ok: false, error: "Give the patient a reason for the suspension.", status: 422 };
+  // A suspended copy was checked before, so it can be reinstated without its file.
+  if (decision === "approve" && !rx.fileType && rx.review?.status !== "suspended") return { ok: false, error: "No file is stored, so there is nothing to check. Reject it instead.", status: 422 };
   rx.review = {
-    status: decision === "approve" ? "approved" : "rejected",
+    status: REVIEW_STATUS[decision],
     reviewedBy: admin.id,
     reviewedAt: today(),
     note: reason || undefined,

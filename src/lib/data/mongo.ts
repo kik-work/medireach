@@ -70,6 +70,25 @@ export async function writeOverlay(collection: string, diff: CollectionDiff) {
   else if (diff.order) await m.collection<OrderDoc>(ORDER).replaceOne({ _id: collection }, { keys: diff.order }, { upsert: true });
 }
 
+/**
+ * Deletes everything the app has stored, uploaded files included. `keep` lists record keys to leave in
+ * place, per collection. Dropping a collection also frees its disk space. Only the app's own
+ * collections are touched, and dropping one that does not exist is not an error.
+ */
+export async function clearOverlay(collections: readonly string[], keep: Record<string, string[]>) {
+  const m = await database();
+  for (const c of [...collections, ORDER, UPLOADS]) {
+    if (keep[c]?.length) await m.collection<OverlayDoc>(c).deleteMany({ _id: { $nin: keep[c] } });
+    else await m.collection(c).drop();
+  }
+}
+
+/** Bytes the app's database uses (data + indexes), as MongoDB Atlas counts it for the free plan's limit. */
+export async function storageBytes(): Promise<number> {
+  const stats = await (await database()).stats();
+  return Number(stats.dataSize ?? 0) + Number(stats.indexSize ?? 0);
+}
+
 export async function putUpload(id: string, bytes: Buffer) {
   await (await database()).collection<UploadDoc>(UPLOADS).replaceOne({ _id: id }, { data: bytes }, { upsert: true });
 }

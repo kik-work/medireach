@@ -32,14 +32,14 @@ MediReach is a prototype. Verification, payment and delivery are simulated, and 
 
 **Refills for long-term medicines.** **Refills → New refill**: choose medicine, pharmacy, number of packs and how often. The dashboard reminds you a week ahead. Press **Order now** when it is due (**Order early** before that; the next date then moves on). Switch on **Order automatically on the due date** to have it ordered for you (cash on delivery): the request goes to the pharmacy first, and the refill shows **Waiting for pharmacy** until it accepts, then **Ongoing refill**. Ongoing refills are also listed at the top of **My orders**. Each automatic order then goes to the pharmacy like any other order, which confirms, packs and delivers it. If the pharmacy declines, auto-order switches off and you order each refill yourself. If an automatic order fails, for example because your prescription expired, the refill card says why; it tries again the next day.
 
-**Consult a doctor.** **Doctors**: describe what is wrong in your own words, or browse by specialty. The finder suggests the kind of doctor; it does not diagnose. Pick a time and video or chat. Under **Appointments**, open the consultation to chat, join the (demo) call and attach test reports. Only you and that doctor can open your reports.
+**Consult a doctor.** **Doctors**: describe what is wrong in your own words, or browse by specialty. The finder suggests the kind of doctor; it does not diagnose. Pick a time and video or chat. Under **Appointments**, open the consultation to chat and join the (demo) call. Press **Test reports** to see the tests your doctor assigned, upload each report and follow it until it says **Doctor checked**. Press **Prescription** to see what the doctor prescribed; it is also under **Prescriptions**. Only you and that doctor can open your reports.
 
 ## Doctor
 
 **Sign up** as Doctor with your BMDC number. You can use the dashboard while pending, but you can issue prescriptions, review medicines and take bookings only after an admin verifies you.
 
 - **Practice profile** (Appointments page): specialty, fee, conditions you treat, working days and times, and **Accepting** (switch off when on leave).
-- **Appointments:** approve, reschedule with a note, or decline requests. Open a consultation to chat, call, read reports, and write a prescription linked to it.
+- **Appointments:** approve, reschedule with a note, or decline requests. Open a consultation to chat and call. **Test reports** assigns tests to the patient, lets you view or download each uploaded report, and sets its status (**In review**, **Doctor checked**, or **Ask to upload again** with a reason). **Prescription** writes a prescription linked to the visit.
 - **New prescription:** choose the patient, diagnosis and each medicine with dose and days. It is valid for 30 days. Edit or revoke it from **Prescriptions**.
 - **Medicine review:** new catalogue entries wait for you. Write the description, uses, cautions, side effects and interactions, then approve, or reject with a reason. Only approved medicines are visible to anyone.
 
@@ -50,7 +50,7 @@ MediReach is a prototype. Verification, payment and delivery are simulated, and 
 - **Pharmacy:** address, phone and map position (used for "Near me" search).
 - **Inventory:** add each medicine you stock with quantity and your price. Keep it current; customers rely on it. Once verified, you can also propose a medicine that is missing from the catalogue; a doctor reviews it first.
 - **Orders:** move each order one step at a time: Confirm → Packed → Delivered. Marking a cash order delivered records the cash as collected. For Rx items, open the customer's uploaded prescription from the order. Cancel an order you cannot fulfil; reserved stock returns to your inventory.
-- **Auto-refill subscriptions** (top of **Orders**): a patient's request for automatic refill orders from you. **Accept** it and the order is placed with you on each due date; it arrives in your order queue like any other order. **Decline** switches the patient's auto-order off. **Stop** ends an accepted one.
+- **Refill orders:** orders placed from a refill, moved step by step the same way as **Orders**. **Auto-refill subscriptions** at the top: a patient's request for automatic refill orders from you. **Accept** it and the order is placed with you on each due date; it arrives in the list below. **Decline** switches the patient's auto-order off. **Stop** ends an accepted one.
 
 ## Admin
 

@@ -14,7 +14,7 @@ export const GET = withDb(async function GET() {
 
 /**
  * POST /api/orders { lines: [{ medicineId, pharmacyId, quantity }], payment?: { method: "cod" | "bkash" | "card", account?, expiry? } } - checkout (patient).
- * Payment is simulated: bKash and card are "charged" at once, cash on delivery is collected when the order is delivered.
+ * Payment is simulated: bKash and card are "charged" at once, "cod" leaves the order unpaid until POST /api/orders/:id/pay.
  * Rx-only medicines need a valid prescription (422). Lines the pharmacy cannot cover become a pre-order.
  */
 export const POST = withDb(async function POST(req: Request) {

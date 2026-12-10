@@ -51,7 +51,7 @@ export function expiryValid(expiry: string, now = new Date()) {
 
 const reference = (method: PaymentMethod) => `SIM-${method === "bkash" ? "BK" : "CD"}-${randomBytes(3).toString("hex").toUpperCase()}`;
 
-/** Validates the input and "charges" it. Cash on delivery is never charged up front. */
+/** Validates the input and "charges" it. "cod" is not charged: the patient pays after ordering. */
 export function authorize(input: PaymentInput | undefined): PaymentResult {
   const method = (input?.method ?? "cod") as PaymentMethod;
   if (!PAYMENT_METHODS.includes(method)) return { ok: false, error: "Choose a payment method." };
@@ -60,20 +60,19 @@ export function authorize(input: PaymentInput | undefined): PaymentResult {
   const account = digits(input?.account);
   if (method === "bkash") {
     if (!/^01\d{9}$/.test(account)) return { ok: false, error: "Enter an 11-digit bKash number, e.g. 017XXXXXXXX." };
-    if (account.endsWith("0000")) return { ok: false, error: "Payment declined by bKash (simulated). Try another number or cash on delivery." };
+    if (account.endsWith("0000")) return { ok: false, error: "Payment declined by bKash (simulated). Try another number or pay after ordering." };
   } else {
     if (!/^\d{12,19}$/.test(account) || !luhn(account)) return { ok: false, error: "Enter a valid card number." };
     if (!expiryValid(String(input?.expiry ?? ""))) return { ok: false, error: "Enter a valid expiry date (MM/YY)." };
-    if (account.endsWith("0002")) return { ok: false, error: "Card declined (simulated). Try another card or cash on delivery." };
+    if (account.endsWith("0002")) return { ok: false, error: "Card declined (simulated). Try another card or pay after ordering." };
   }
   return { ok: true, payment: { method, status: "paid", ref: reference(method), account: account.slice(-4), paidAt: today() } };
 }
 
-/** Cash collected by the pharmacy on delivery. */
-export function collectOnDelivery(payment: Payment | undefined): Payment {
+/** The patient pays an order that was placed unpaid. */
+export function settle(payment: Payment | undefined): Payment {
   const p = payment ?? { method: "cod", status: "unpaid" };
-  if (p.status !== "unpaid") return p;
-  return { ...p, status: "paid", ref: p.ref ?? `SIM-CASH-${randomBytes(3).toString("hex").toUpperCase()}`, paidAt: today() };
+  return { ...p, status: "paid", ref: `SIM-PAY-${randomBytes(3).toString("hex").toUpperCase()}`, paidAt: today() };
 }
 
 /** A cancelled order: a prepaid amount is refunded, an unpaid one stays unpaid. */

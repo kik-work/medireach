@@ -4,8 +4,8 @@ import { reviewPrescription } from "@/lib/services/prescription.service";
 import { withDb } from "@/lib/with-db";
 
 /**
- * POST /api/prescriptions/:id/review { decision: "approve" | "reject", note? } - admin checks an uploaded copy.
- * A rejection needs a note; the patient sees it.
+ * POST /api/prescriptions/:id/review { decision: "approve" | "reject" | "suspend", note? } - admin checks an uploaded copy,
+ * or suspends one that was approved (approve it again to reinstate). Rejecting and suspending need a note; the patient sees it.
  */
 export const POST = withDb(async function POST(req: Request, ctx: RouteContext<"/api/prescriptions/[id]/review">) {
   const { user, res } = await guard("admin");

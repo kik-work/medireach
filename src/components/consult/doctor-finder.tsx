@@ -3,17 +3,18 @@
 import { useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import {
-  CalendarCheck, Check, CheckCircle2, ClipboardList, MessageSquare, Search, ShieldAlert, Sparkles, Star, Stethoscope, TriangleAlert, Video, X,
-} from "lucide-react";
+import { Dialog } from "@base-ui/react/dialog";
+import { CalendarClock, CheckCircle2, ClipboardList, MessageSquare, Search, Star, Stethoscope, TriangleAlert, Video, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/shared/page-header";
+import { HowBookingWorks } from "@/components/consult/how-booking-works";
 import { initials, useDoctorDirectory, type DoctorEntry } from "@/components/consult/parts";
 import { useDashboardData } from "@/components/dashboard/data-provider";
-import { EmptyState, Notice, panelClass, useFeedback } from "@/components/dashboard/shared";
+import { EmptyState, Notice, selectClass, useFeedback } from "@/components/dashboard/shared";
 import { api } from "@/lib/api";
 import { formatBDT } from "@/lib/constants";
 import { bookableDates, formatDay, freeSlots, MODE_LABEL, nextSlot } from "@/lib/consult";
@@ -27,26 +28,11 @@ import type { Appointment, BusySlot, ConsultMode } from "@/lib/types";
 const ACRONYMS = new Set(["pcos", "ecg"]);
 const conditionLabel = (t: string) => (ACRONYMS.has(t) ? t.toUpperCase() : t.charAt(0).toUpperCase() + t.slice(1));
 
-const EXAMPLES = ["High blood pressure and headache", "My blood sugar is high", "Skin rash and itching", "My child has fever", "Knee pain when walking"];
-
 /** Doctors who can be booked first, then own city, then best rated. */
 const bestFirst = (city?: string) => (a: DoctorEntry, b: DoctorEntry) =>
   Number(b.profile.accepting) - Number(a.profile.accepting) ||
   Number(b.user.city === city) - Number(a.user.city === city) ||
   b.profile.rating - a.profile.rating;
-
-/** Numbered heading that walks the patient through the three booking steps. */
-function Step({ n, title, hint }: { n: number; title: string; hint?: string }) {
-  return (
-    <div className="flex items-start gap-3">
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{n}</span>
-      <div className="min-w-0">
-        <h2 className="text-base leading-7 font-semibold">{title}</h2>
-        {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
-      </div>
-    </div>
-  );
-}
 
 /** The doctor's sample photo, or their initials when there is none. */
 function DoctorPhoto({ entry, className, size = 160, sizes = "80px" }: { entry: DoctorEntry; className?: string; size?: number; sizes?: string }) {
@@ -62,91 +48,58 @@ function DoctorPhoto({ entry, className, size = 160, sizes = "80px" }: { entry: 
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0 px-2">
-      <dt className="text-[11px] text-muted-foreground">{label}</dt>
-      <dd className="truncate text-sm font-semibold">{value}</dd>
-    </div>
-  );
-}
-
-function DoctorCard({
-  entry, busy, selected, others, onBook,
-}: { entry: DoctorEntry; busy: BusySlot[]; selected: boolean; others: number; onBook: () => void }) {
+function DoctorCard({ entry, busy, onBook }: { entry: DoctorEntry; busy: BusySlot[]; onBook: () => void }) {
   const { profile: p, user } = entry;
   const next = nextSlot(p, busy);
-  const extra = p.treats.length - 3;
   return (
     <article className={cn(
-      "flex h-full flex-col rounded-xl bg-card p-4 ring-1 ring-foreground/10 transition-shadow hover:shadow-md",
-      selected && "ring-2 ring-primary",
-      !p.accepting && "bg-muted/40",
+      "flex h-full flex-col gap-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10 transition-shadow hover:shadow-md",
+      !next && "bg-card/50",
     )}>
-      <div className="flex gap-4">
-        <div className="relative">
-          <DoctorPhoto entry={entry} className={cn("size-20 rounded-xl", !p.accepting && "opacity-70 grayscale")} />
-          <span
-            className={cn("absolute -right-1 -bottom-1 size-4 rounded-full ring-2 ring-card", next ? "bg-emerald-500" : "bg-muted-foreground/50")}
-            title={next ? "Taking appointments" : "Not bookable right now"}
-          />
-        </div>
+      <div className="flex items-center gap-3">
+        <DoctorPhoto entry={entry} className={cn("size-16 rounded-xl", !next && "opacity-70 grayscale")} sizes="64px" />
         <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <h3 className="truncate leading-snug font-semibold">{user.name}</h3>
-            <span className="flex shrink-0 items-center gap-1 text-sm font-medium" aria-label={`Rated ${p.rating.toFixed(1)} out of 5`}>
-              <Star className="size-3.5 fill-amber-400 text-amber-400" />{p.rating.toFixed(1)}
-            </span>
-          </div>
-          <p className="text-sm font-medium text-primary">{p.specialty}</p>
-          <p className="truncate text-xs text-muted-foreground" title={p.qualifications}>{p.qualifications}</p>
+          <h3 className="leading-snug font-semibold">{user.name}</h3>
+          <p className={cn("text-sm", p.specialty ? "font-medium text-primary" : "text-muted-foreground")}>{p.specialty || "Specialty not added yet"}</p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+            {p.specialty && (
+              <>
+                <span className="flex items-center gap-1" aria-label={`Rated ${p.rating.toFixed(1)} out of 5`}>
+                  <Star className="size-3.5 fill-amber-400 text-amber-400" />{p.rating.toFixed(1)}
+                </span>
+                <span>· {p.experienceYears} yrs</span>
+              </>
+            )}
+            {user.city && <span>{p.specialty && "· "}{user.city}</span>}
+          </p>
         </div>
       </div>
 
-      <dl className="mt-4 grid grid-cols-3 divide-x rounded-lg bg-muted/60 py-2 text-center">
-        <Stat label="Experience" value={`${p.experienceYears} yrs`} />
-        <Stat label="City" value={user.city ?? "—"} />
-        <Stat label="Fee" value={formatBDT(p.fee)} />
-      </dl>
-
-      <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Treats">
-        {p.treats.slice(0, 3).map((t) => (
-          <span key={t} className="rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">{conditionLabel(t)}</span>
-        ))}
-        {extra > 0 && <span className="text-xs text-muted-foreground" title={p.treats.slice(3).join(", ")}>+{extra} more</span>}
-      </div>
-
-      <div className="mt-auto pt-4">
-        <div className="flex items-center justify-between gap-3 border-t pt-3">
-          {p.accepting ? (
-            next ? (
-              <p className="min-w-0 text-xs leading-tight">
-                <span className="block text-muted-foreground">Next free slot</span>
-                <span className="font-medium text-emerald-700 dark:text-emerald-400">{formatDay(next.date)}, {next.time}</span>
-              </p>
-            ) : (
-              <p className="min-w-0 text-xs font-medium text-amber-700 dark:text-amber-400">Fully booked for the next 2 weeks</p>
-            )
+      <div className="mt-auto flex items-end justify-between gap-3 border-t pt-3">
+        <div className="min-w-0">
+          {p.specialty && <p className="font-semibold">{formatBDT(p.fee)}</p>}
+          {next ? (
+            <p className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
+              <CalendarClock className="size-3.5 shrink-0" /><span className="sr-only">Next free time:</span> {formatDay(next.date)}, {next.time}
+            </p>
           ) : (
-            <p className="flex min-w-0 items-start gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
-              <TriangleAlert className="mt-px size-3.5 shrink-0" />
-              <span>On leave.{others > 0 ? ` ${others} other ${p.specialty} doctor${others > 1 ? "s are" : " is"} available.` : ""}</span>
+            <p className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
+              <TriangleAlert className="size-3.5 shrink-0" /> {!p.specialty ? "Not taking bookings yet" : p.accepting ? "Fully booked" : "On leave"}
             </p>
           )}
-          <Button size="sm" className="shrink-0" variant={selected ? "secondary" : "default"} disabled={!next} onClick={onBook}>
-            {selected ? <><Check /> Selected</> : "Book"}
-          </Button>
         </div>
+        <Button className="shrink-0 px-4" disabled={!next} onClick={onBook} aria-label={`Book ${user.name}`}>Book</Button>
       </div>
     </article>
   );
 }
 
 function DoctorGrid({ children }: { children: React.ReactNode }) {
-  return <div className="grid gap-4 sm:grid-cols-2">{children}</div>;
+  return <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{children}</div>;
 }
 
-function BookingPanel({ entry, defaultReason, onClose }: { entry: DoctorEntry; defaultReason: string; onClose: () => void }) {
+/** Booking form, shown in a sheet over the list so the doctor cards stay where they are. */
+function BookingPanel({ entry, defaultReason }: { entry: DoctorEntry; defaultReason: string }) {
   const { busy, run } = useDashboardData();
   const { profile, user } = entry;
   const dates = useMemo(() => bookableDates().filter((d) => freeSlots(profile, d, busy).length > 0), [profile, busy]);
@@ -175,37 +128,47 @@ function BookingPanel({ entry, defaultReason, onClose }: { entry: DoctorEntry; d
     <div className="flex items-center gap-3 rounded-lg bg-muted/60 p-3">
       <DoctorPhoto entry={entry} className="size-12 rounded-full" size={120} sizes="48px" />
       <div className="min-w-0 flex-1">
-        <p className="truncate font-semibold">{user.name}</p>
-        <p className="truncate text-xs text-muted-foreground">{profile.specialty} · {formatBDT(profile.fee)}</p>
+        <p className="font-semibold">{user.name}</p>
+        <p className="text-xs text-muted-foreground">{profile.specialty} · {profile.qualifications}</p>
       </div>
-      {!sent && (
-        <Button type="button" size="icon-sm" variant="ghost" onClick={onClose} aria-label="Choose another doctor"><X /></Button>
-      )}
+    </div>
+  );
+
+  const header = (
+    <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b bg-card px-5 py-3">
+      <Dialog.Title className="font-semibold">Book appointment</Dialog.Title>
+      <Dialog.Close render={<Button type="button" size="icon-sm" variant="ghost" aria-label="Close" />}><X /></Dialog.Close>
     </div>
   );
 
   if (sent) {
     return (
-      <section id="booking" className={cn(panelClass, "h-fit scroll-mt-24 space-y-4 p-5 ring-emerald-300 xl:sticky xl:top-24 dark:ring-emerald-900")}>
-        <p className="flex items-center gap-2 font-semibold text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="size-5" /> Request sent</p>
-        {doctorRow}
-        <p className="text-sm">{user.name} will approve your slot or suggest a new time. Attach your test reports now so the doctor can read them before the visit.</p>
-        <p className="text-sm font-medium">{formatDay(sent.date)} at {sent.time} · {MODE_LABEL[sent.mode]}</p>
-        <div className="flex flex-wrap gap-2">
-          <Link href={`/patient/appointments/${sent.id}`} className={buttonVariants()}>Attach reports</Link>
-          <Link href="/patient/appointments" className={buttonVariants({ variant: "outline" })}>My appointments</Link>
+      <>
+        {header}
+        <div className="space-y-4 p-5" role="status">
+          <p className="flex items-center gap-2 font-semibold text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="size-5" /> Request sent</p>
+          {doctorRow}
+          <p className="text-sm">{user.name} will approve your slot or suggest a new time. Attach your test reports now so the doctor can read them before the visit.</p>
+          <p className="text-sm font-medium">{formatDay(sent.date)} at {sent.time} · {MODE_LABEL[sent.mode]}</p>
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/patient/appointments/${sent.id}`} className={buttonVariants()}>Attach reports</Link>
+            <Link href="/patient/appointments" className={buttonVariants({ variant: "outline" })}>My appointments</Link>
+          </div>
         </div>
-      </section>
+      </>
     );
   }
 
   return (
-    <section id="booking" className={cn(panelClass, "h-fit scroll-mt-24 xl:sticky xl:top-24")}>
-      <div className="space-y-4 border-b p-5">
-        <Step n={3} title="Pick a time" hint="The doctor confirms your request." />
-        {doctorRow}
-      </div>
+    <>
+      {header}
       <form onSubmit={submit} className="space-y-5 p-5" noValidate>
+        <div className="space-y-2">
+          {doctorRow}
+          {profile.treats.length > 0 && (
+            <p className="text-xs text-muted-foreground"><span className="font-medium text-foreground">Treats:</span> {profile.treats.map(conditionLabel).join(", ")}</p>
+          )}
+        </div>
         {dates.length === 0 ? (
           <Notice kind="err">No free slots in the next 2 weeks. Choose another {profile.specialty} doctor.</Notice>
         ) : (
@@ -263,75 +226,41 @@ function BookingPanel({ entry, defaultReason, onClose }: { entry: DoctorEntry; d
           </>
         )}
       </form>
-    </section>
+    </>
   );
 }
 
-function HowItWorks() {
-  const steps = [
-    "Describe your problem, or browse all doctors.",
-    "Pick a doctor who is taking appointments.",
-    "Choose a free time. The doctor confirms it.",
-    "Join by video call or chat, share reports and get a digital prescription.",
-  ];
-  return (
-    <aside className={cn(panelClass, "hidden h-fit space-y-4 p-5 xl:sticky xl:top-24 xl:block")}>
-      <p className="flex items-center gap-2 font-semibold"><CalendarCheck className="size-4 text-primary" /> How booking works</p>
-      <ol className="space-y-3">
-        {steps.map((s, i) => (
-          <li key={s} className="flex gap-3 text-sm">
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">{i + 1}</span>
-            <span className="text-muted-foreground">{s}</span>
-          </li>
-        ))}
-      </ol>
-      <p className="border-t pt-3 text-xs text-muted-foreground">The fee is paid at the visit. Doctor photos are sample images.</p>
-    </aside>
-  );
-}
-
-function FinderResult({ result, directory, busy, city, selected, onBook, onShowAll, openCount }: {
-  result: TriageResult; directory: DoctorEntry[]; busy: BusySlot[]; city?: string; selected: string | null;
-  onBook: (id: string) => void; onShowAll: (specialty: string) => void; openCount: (specialty: string) => number;
+function FinderResult({ result, directory, busy, city, onBook }: {
+  result: TriageResult; directory: DoctorEntry[]; busy: BusySlot[]; city?: string; onBook: (id: string) => void;
 }) {
+  const entries = (ids: string[]) => ids.flatMap((id) => directory.filter((e) => e.profile.doctorId === id)).sort(bestFirst(city));
+  const grid = (doctors: DoctorEntry[]) => (
+    <DoctorGrid>
+      {doctors.map((e) => <DoctorCard key={e.profile.doctorId} entry={e} busy={busy} onBook={() => onBook(e.profile.doctorId)} />)}
+    </DoctorGrid>
+  );
   return (
-    <div className="space-y-4">
+    <div className="space-y-8">
       {result.emergency && <Notice kind="err">{result.emergency}</Notice>}
-      {result.fallback && (
-        <p className="text-sm text-muted-foreground">We could not match those words to a specialty. A general physician is a safe first step and can refer you.</p>
-      )}
+      {result.doctorIds.length > 0 && grid(entries(result.doctorIds))}
+      {result.fallback && <p className="text-sm">No exact match. Start with a general physician.</p>}
       {result.matches.map((m) => {
-        const doctors = m.doctorIds.flatMap((id) => directory.filter((e) => e.profile.doctorId === id)).sort(bestFirst(city));
+        const doctors = entries(m.doctorIds);
         return (
-          <div key={m.specialty} className={panelClass}>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-primary/5 px-5 py-3">
-              <h3 className="flex items-center gap-2 font-semibold"><Stethoscope className="size-4 text-primary" /> {m.specialty}</h3>
-              <span className="text-xs text-muted-foreground">{doctors.length} doctor{doctors.length === 1 ? "" : "s"} · {openCount(m.specialty)} taking appointments</span>
-            </div>
-            <div className="space-y-4 p-5">
-              <p className="text-sm">{m.blurb}{m.matched.length > 0 && <span className="text-muted-foreground"> Matched: {m.matched.join(", ")}.</span>}</p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-                  <ShieldAlert className="mt-0.5 size-4 shrink-0" />
-                  <p><span className="block font-medium">Be careful</span>{m.caution}</p>
-                </div>
-                <div className="flex gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
-                  <ClipboardList className="mt-0.5 size-4 shrink-0 text-primary" />
-                  <p><span className="block font-medium">Keep ready</span><span className="text-muted-foreground">{m.reports.join(", ")}</span></p>
-                </div>
-              </div>
-              {doctors.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No verified {m.specialty} doctor is listed yet.</p>
-              ) : (
-                <DoctorGrid>
-                  {doctors.map((e) => (
-                    <DoctorCard key={e.profile.doctorId} entry={e} busy={busy} selected={selected === e.profile.doctorId} others={openCount(m.specialty)} onBook={() => onBook(e.profile.doctorId)} />
-                  ))}
-                </DoctorGrid>
+          <section key={m.specialty} className="space-y-3">
+            <h3 className="flex items-center gap-2 text-lg font-semibold"><Stethoscope className="size-5 text-primary" /> {m.specialty}</h3>
+            <div className="space-y-1.5 text-sm">
+              {!result.fallback && (
+                <p className="flex gap-2 text-amber-800 dark:text-amber-300"><TriangleAlert className="mt-0.5 size-4 shrink-0" /> {m.caution}</p>
               )}
-              <Button variant="outline" size="sm" onClick={() => onShowAll(m.specialty)}>See all {m.specialty} doctors</Button>
+              <p className="flex gap-2 text-muted-foreground"><ClipboardList className="mt-0.5 size-4 shrink-0" /> <span>Keep ready: {m.reports.join(", ")}</span></p>
             </div>
-          </div>
+            {doctors.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No verified {m.specialty} doctor is listed yet.</p>
+            ) : (
+              grid(doctors)
+            )}
+          </section>
         );
       })}
       <p className="text-xs text-muted-foreground">{result.disclaimer}</p>
@@ -340,7 +269,7 @@ function FinderResult({ result, directory, busy, city, selected, onBook, onShowA
 }
 
 export function PatientDoctors({ initialSpecialty = "" }: { initialSpecialty?: string }) {
-  const { busy, me } = useDashboardData();
+  const { busy, me, refresh } = useDashboardData();
   const directory = useDoctorDirectory();
   const { show, node } = useFeedback();
   const [query, setQuery] = useState("");
@@ -351,7 +280,6 @@ export function PatientDoctors({ initialSpecialty = "" }: { initialSpecialty?: s
   const [openOnly, setOpenOnly] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
 
-  const openCount = (s: string) => directory.filter((e) => e.profile.specialty === s && e.profile.accepting).length;
   const shown = directory
     .filter((e) => (!specialty || e.profile.specialty === specialty) && (!openOnly || e.profile.accepting))
     .sort(bestFirst(me.city));
@@ -359,10 +287,13 @@ export function PatientDoctors({ initialSpecialty = "" }: { initialSpecialty?: s
 
   async function ask(text: string) {
     const q = text.trim();
-    if (q.length < 2) return show("err", "Describe your symptoms or condition.");
+    if (q.length < 2) return show("err", "Enter a doctor's name, or describe your symptoms.");
     setQuery(q);
     setLoading(true);
     const r = await api<TriageResult>("POST", "/api/doctors/suggest", { query: q });
+    // A doctor approved after this page loaded is not in the directory yet.
+    const found = r.ok ? [...r.data.doctorIds, ...r.data.matches.flatMap((m) => m.doctorIds)] : [];
+    if (found.some((id) => !directory.some((e) => e.profile.doctorId === id))) await refresh();
     setLoading(false);
     if (!r.ok) return show("err", r.error);
     setResult(r.data);
@@ -375,92 +306,71 @@ export function PatientDoctors({ initialSpecialty = "" }: { initialSpecialty?: s
     setQuery("");
   }
 
-  function book(id: string) {
-    setSelected(id);
-    setTimeout(() => document.getElementById("booking")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-  }
-
-  function showAll(s: string) {
-    setSpecialty(s);
-    setTimeout(() => document.getElementById("all-doctors")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-  }
-
   return (
     <>
-      <PageHeader title="Find a doctor" description="Tell us what is wrong, pick a doctor, then choose a time. You can consult by video call or chat." />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="min-w-0 space-y-8">
-          <section className={cn(panelClass, "space-y-4 p-5")}>
-            <Step n={1} title="What is the problem?" hint="Describe it in your own words. We suggest the right kind of doctor. You can also skip this and browse below." />
-            <form onSubmit={(e) => { e.preventDefault(); void ask(query); }} className="flex flex-col gap-2 sm:flex-row" noValidate>
-              <div className="relative flex-1">
-                <Sparkles className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-primary" />
-                <Input className="h-11 pl-9 text-base sm:text-sm" value={query} onChange={(e) => setQuery(e.target.value)} maxLength={300} placeholder="e.g. high blood pressure and headache" aria-label="Describe your symptoms or disease" />
-              </div>
-              <Button type="submit" className="h-11 px-4" disabled={loading}><Search /> {loading ? "Finding…" : "Find doctors"}</Button>
-            </form>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-muted-foreground">Try:</span>
-              {EXAMPLES.map((x) => (
-                <button key={x} type="button" onClick={() => void ask(x)} className="rounded-full border bg-background px-3 py-1 transition-colors hover:border-primary hover:text-primary">{x}</button>
-              ))}
+      <PageHeader title="Find a doctor" actions={<HowBookingWorks />} />
+
+      <div className="space-y-5">
+        <form
+          onSubmit={(e) => { e.preventDefault(); void ask(query); }}
+          className="flex items-center gap-2 rounded-xl bg-card p-2 pl-4 ring-1 ring-foreground/10 focus-within:ring-2 focus-within:ring-primary"
+          noValidate
+        >
+          <Search className="size-5 shrink-0 text-primary" />
+          <Input
+            className="h-11 border-0 px-1 text-base focus-visible:ring-0 md:text-base"
+            value={query} onChange={(e) => setQuery(e.target.value)} maxLength={300}
+            placeholder="Doctor's name or your problem, e.g. knee pain" aria-label="Doctor's name, symptoms or disease"
+          />
+          <Button type="submit" className="h-11 px-4 sm:px-6" disabled={loading}>{loading ? "Finding…" : "Find"}</Button>
+        </form>
+        {node}
+
+        {result ? (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="min-w-0 text-sm" aria-live="polite">Doctors for <span className="font-semibold">“{asked}”</span></h2>
+              <Button variant="outline" onClick={clearSearch}><X /> Clear</Button>
             </div>
-            {node}
-          </section>
-
-          <section className="space-y-5">
-            <Step n={2} title="Choose a doctor" hint="Green dot = taking appointments. Available doctors in your city are listed first." />
-
-            {result && (
-              <div aria-live="polite" className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm">Suggested for <span className="font-semibold">“{asked}”</span></p>
-                  <Button variant="ghost" size="sm" onClick={clearSearch}><X /> Clear</Button>
-                </div>
-                <FinderResult
-                  result={result} directory={directory} busy={busy} city={me.city} selected={selected}
-                  onBook={book} onShowAll={showAll} openCount={openCount}
-                />
-              </div>
-            )}
-
-            <div id="all-doctors" className="scroll-mt-20 space-y-4">
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold">{specialty ? `${specialty} doctors` : "All doctors"}</h3>
-                  <p className="text-xs text-muted-foreground">{shown.length} doctor{shown.length === 1 ? "" : "s"} · photos are sample images</p>
-                </div>
-                <label className="flex cursor-pointer items-center gap-2 text-sm">
-                  <input type="checkbox" className="size-4 accent-primary" checked={openOnly} onChange={(e) => setOpenOnly(e.target.checked)} />
-                  Taking appointments only
-                </label>
-              </div>
-              <div className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Filter by specialty">
-                {["", ...SPECIALTY_NAMES].map((s) => (
-                  <Button key={s || "all"} size="sm" className="shrink-0 rounded-full" variant={specialty === s ? "default" : "outline"} aria-pressed={specialty === s} onClick={() => setSpecialty(s)}>
-                    {s || "All"}{s && <span className="opacity-70">{directory.filter((e) => e.profile.specialty === s).length}</span>}
-                  </Button>
-                ))}
-              </div>
-              {shown.length === 0 ? (
-                <EmptyState icon={Stethoscope}>No doctor matches these filters.</EmptyState>
-              ) : (
-                <DoctorGrid>
-                  {shown.map((e) => (
-                    <DoctorCard key={e.profile.doctorId} entry={e} busy={busy} selected={selected === e.profile.doctorId} others={openCount(e.profile.specialty)} onBook={() => book(e.profile.doctorId)} />
-                  ))}
-                </DoctorGrid>
-              )}
-            </div>
-          </section>
-        </div>
-
-        {picked ? (
-          <BookingPanel key={picked.profile.doctorId} entry={picked} defaultReason={asked} onClose={() => setSelected(null)} />
+            <FinderResult result={result} directory={directory} busy={busy} city={me.city} onBook={setSelected} />
+          </>
         ) : (
-          <HowItWorks />
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+              <h2 className="font-semibold" aria-live="polite">{shown.length} doctor{shown.length === 1 ? "" : "s"}</h2>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+                <label className="flex cursor-pointer items-center gap-2 text-sm">
+                  <Switch checked={openOnly} onCheckedChange={setOpenOnly} /> Available only
+                </label>
+                <select className={cn(selectClass, "w-auto")} value={specialty} onChange={(e) => setSpecialty(e.target.value)} aria-label="Specialty">
+                  <option value="">All specialties</option>
+                  {SPECIALTY_NAMES.map((s) => <option key={s}>{s}</option>)}
+                </select>
+              </div>
+            </div>
+            {shown.length === 0 ? (
+              <EmptyState icon={Stethoscope}>No doctor matches these filters.</EmptyState>
+            ) : (
+              <DoctorGrid>
+                {shown.map((e) => <DoctorCard key={e.profile.doctorId} entry={e} busy={busy} onBook={() => setSelected(e.profile.doctorId)} />)}
+              </DoctorGrid>
+            )}
+          </>
         )}
+
+        <p className="text-xs text-muted-foreground">Doctor photos are sample images.</p>
       </div>
+
+      {picked && (
+        <Dialog.Root open onOpenChange={(open) => { if (!open) setSelected(null); }}>
+          <Dialog.Portal>
+            <Dialog.Backdrop className="fixed inset-0 z-50 animate-in bg-black/40 duration-200 fade-in motion-reduce:animate-none" />
+            <Dialog.Popup className="dashboard-ui fixed inset-y-0 right-0 z-50 w-full max-w-md animate-in overflow-y-auto bg-card text-card-foreground shadow-xl outline-none duration-200 slide-in-from-right motion-reduce:animate-none">
+              <BookingPanel key={picked.profile.doctorId} entry={picked} defaultReason={result?.doctorIds.length ? "" : asked} />
+            </Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
+      )}
     </>
   );
 }

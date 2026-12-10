@@ -5,15 +5,17 @@ import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { AlertCircle, AlertTriangle, ArrowRight, CheckCircle2, Clock, Inbox, Info, Package, Paperclip, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { MedicineThumb, MedicineThumbStack } from "@/components/medicine/medicine-thumb";
 import { useDashboardData } from "@/components/dashboard/data-provider";
+import { useDecision } from "@/components/dashboard/decision-dialog";
 import type { ApiResult } from "@/lib/api";
 import { formatBDT, PAYMENT_LABEL } from "@/lib/constants";
-import { prescriptionState, refillState, type PrescriptionState, type RefillState } from "@/lib/rules";
+import { needsPayment, NEXT_STATUS, prescriptionState, refillState, type PrescriptionState, type RefillState } from "@/lib/rules";
 import { cn } from "@/lib/utils";
 import type { Order, OrderStatus, Payment, Prescription, Refill } from "@/lib/types";
 
@@ -85,7 +87,7 @@ export function SectionHeader({
 }: { title: string; icon?: LucideIcon; count?: number; href?: string; linkLabel?: string }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-3">
-      <h2 className="flex min-w-0 items-center gap-2 font-semibold">
+      <h2 className="flex min-w-0 items-center gap-2 text-lg font-bold tracking-tight">
         {Icon && <Icon className="size-4 shrink-0 text-primary" />}
         <span className="truncate">{title}</span>
         {count !== undefined && <span className="rounded-full bg-foreground/[0.06] px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">{count}</span>}
@@ -226,11 +228,12 @@ export function useFeedback() {
   return { done, show, clear: () => setMsg(null), node: msg ? <Notice kind={msg.kind}>{msg.text}</Notice> : null };
 }
 
-const RX_STATE: Record<PrescriptionState, { label: string; variant: "default" | "outline" | "secondary" | "destructive" }> = {
+export const RX_STATE: Record<PrescriptionState, { label: string; variant: "default" | "outline" | "secondary" | "destructive" }> = {
   valid: { label: "Valid", variant: "default" },
   expired: { label: "Expired", variant: "outline" },
   pending: { label: "Waiting for admin review", variant: "secondary" },
   rejected: { label: "Rejected", variant: "destructive" },
+  suspended: { label: "Suspended", variant: "destructive" },
 };
 
 /** Link to the stored photo/PDF of an uploaded prescription (the server checks who may open it). */
@@ -238,8 +241,8 @@ export function RxFileLink({ rx }: { rx: Prescription }) {
   if (!rx.fileName) return null;
   if (!rx.fileType) return <p className="flex items-center gap-1.5 text-muted-foreground"><Paperclip className="size-3.5" /> {rx.fileName}</p>;
   return (
-    <a href={`/api/prescriptions/${rx.id}/file`} target="_blank" rel="noopener noreferrer" className="flex w-fit items-center gap-1.5 text-primary hover:underline">
-      <Paperclip className="size-3.5" /> {rx.fileName}
+    <a href={`/api/prescriptions/${rx.id}/file`} target="_blank" rel="noopener noreferrer" title={rx.fileName} className="flex w-fit max-w-full items-center gap-1.5 text-primary hover:underline">
+      <Paperclip className="size-3.5 shrink-0" /> <span className="truncate">{rx.fileName}</span>
     </a>
   );
 }
@@ -280,6 +283,7 @@ export function PrescriptionList({
               {rx.review?.status === "rejected" && rx.review.note && (
                 <Notice kind="err">Rejected by the admin: {rx.review.note}. Delete it and upload a clearer copy.</Notice>
               )}
+              {rx.review?.status === "suspended" && rx.review.note && <Notice kind="err">Suspended by the admin: {rx.review.note}</Notice>}
               <ul className="divide-y rounded-lg border bg-muted/20">
                 {rx.items.map((i) => {
                   const m = medicine(i.medicineId);
@@ -372,8 +376,8 @@ export function OrdersTable({ orders, show = { pharmacy: true }, actions, note, 
                 {o.id}
                 <div className="text-xs font-normal text-muted-foreground">{o.createdAt}{o.refillId && " · Refill"}</div>
               </TableCell>
-              {show.patient && <TableCell data-label="Patient">{users.find((u) => u.id === o.patientId)?.name ?? "Unknown"}</TableCell>}
-              {show.pharmacy && <TableCell data-label="Pharmacy">{pharmacies.find((p) => p.id === o.pharmacyId)?.name}</TableCell>}
+              {show.patient && <TableCell data-label="Patient" className="whitespace-normal">{users.find((u) => u.id === o.patientId)?.name ?? "Unknown"}</TableCell>}
+              {show.pharmacy && <TableCell data-label="Pharmacy" className="whitespace-normal">{pharmacies.find((p) => p.id === o.pharmacyId)?.name}</TableCell>}
               <TableCell data-label="Items" className="whitespace-normal">
                 <div>
                   <ul className="space-y-1.5">
@@ -440,7 +444,7 @@ const PAYMENT_TONE: Record<Payment["status"], string> = {
   refunded: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300",
 };
 
-/** Simulated payment state of an order. Orders saved before payments existed count as unpaid cash on delivery. */
+/** Simulated payment state of an order. Orders saved before payments existed count as unpaid. */
 export function PaymentBadge({ payment, align = "start" }: { payment?: Payment; align?: "start" | "end" }) {
   const p = payment ?? { method: "cod" as const, status: "unpaid" as const };
   const title = [p.ref && `Ref ${p.ref}`, p.account && `•••• ${p.account}`].filter(Boolean).join(" · ") || undefined;
@@ -448,7 +452,7 @@ export function PaymentBadge({ payment, align = "start" }: { payment?: Payment; 
     // In stacked (phone) tables the value side of a row is right-aligned.
     <span className={cn("flex flex-col gap-0.5", align === "end" ? "items-end" : "items-start max-md:items-end")} title={title}>
       <Badge variant="secondary" className={cn("capitalize", PAYMENT_TONE[p.status])}>{p.status}</Badge>
-      <span className="text-xs text-muted-foreground">{PAYMENT_LABEL[p.method]}</span>
+      {p.method !== "cod" && <span className="text-xs text-muted-foreground">{PAYMENT_LABEL[p.method]}</span>}
     </span>
   );
 }
@@ -467,23 +471,52 @@ export function RefillBadge({ refill, party = "patient", className }: { refill: 
   return <Badge variant="secondary" className={cn(b.tone, className)}>{b[party]}</Badge>;
 }
 
-const STEPS: { status: OrderStatus; label: string }[] = [
+const STEP_TEXT: Partial<Record<OrderStatus, { label: string; loading: string }>> = {
+  confirmed: { label: "Confirm", loading: "Confirming" },
+  packed: { label: "Mark packed", loading: "Packing" },
+  delivered: { label: "Mark delivered", loading: "Delivering" },
+};
+
+/** The button that moves an order one step forward. Until the patient has paid, it only says so. */
+export function NextStepButton({ order, disabled }: { order: Order; disabled?: boolean }) {
+  const { run } = useDashboardData();
+  const report = useDecision();
+  const next = NEXT_STATUS[order.status];
+  const text = next && STEP_TEXT[next];
+  if (!text) return null;
+  if (needsPayment(order)) return <span className="self-center text-xs text-muted-foreground">Waiting for payment</span>;
+  return (
+    <Button
+      size="sm" disabled={disabled}
+      onClick={() => report(run("PATCH", `/api/orders/${order.id}`, { status: next }), { loading: `${text.loading} ${order.id}…`, success: `${order.id} is now ${next}.` })}
+    >
+      {text.label}
+    </Button>
+  );
+}
+
+const STEPS: { status: OrderStatus | "paid"; label: string }[] = [
   { status: "placed", label: "Placed" },
+  { status: "paid", label: "Paid" },
   { status: "confirmed", label: "Confirmed" },
   { status: "packed", label: "Packed" },
   { status: "delivered", label: "Delivered" },
 ];
 
 /** Step tracker for one order. Pre-orders wait before "Confirmed"; cancelled orders show a single badge. */
-export function OrderTracker({ status }: { status: OrderStatus }) {
+export function OrderTracker({ order }: { order: Order }) {
+  const { status } = order;
   if (status === "cancelled") return <StatusBadge status="cancelled" />;
-  const index = status === "pre-order" ? 0 : STEPS.findIndex((s) => s.status === status);
+  const unpaid = needsPayment(order);
+  const early = status === "placed" || status === "pre-order";
+  const index = early ? (unpaid ? 0 : 1) : STEPS.findIndex((s) => s.status === status);
+  const isDone = (i: number) => i <= index && !(STEPS[i].status === "paid" && unpaid);
   return (
-    <ol className="flex items-center gap-1 text-xs" aria-label={`Order status: ${status}`}>
+    <ol className="flex items-center gap-1 text-xs" aria-label={`Order status: ${status}, ${unpaid ? "unpaid" : "paid"}`}>
       {STEPS.map((s, i) => (
         <li key={s.status} className="flex flex-1 items-center gap-1 last:flex-none">
-          <span className={cn("flex items-center gap-1.5 whitespace-nowrap font-medium", i <= index ? "text-primary" : "text-muted-foreground")}>
-            <span className={cn("flex size-5 items-center justify-center rounded-full border text-[10px]", i <= index ? "border-primary bg-primary text-primary-foreground" : "border-border")}>{i + 1}</span>
+          <span className={cn("flex items-center gap-1.5 whitespace-nowrap font-medium", isDone(i) ? "text-primary" : "text-muted-foreground")}>
+            <span className={cn("flex size-5 items-center justify-center rounded-full border text-[10px]", isDone(i) ? "border-primary bg-primary text-primary-foreground" : "border-border")}>{i + 1}</span>
             <span className={cn(i === index ? "inline" : "hidden sm:inline")}>{i === 0 && status === "pre-order" ? "Pre-order" : s.label}</span>
           </span>
           {i < STEPS.length - 1 && <span className={cn("h-px flex-1", i < index ? "bg-primary" : "bg-border")} />}

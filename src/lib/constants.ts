@@ -40,4 +40,4 @@ export const formatBDT = (n: number) => `৳${n.toLocaleString("en-US")}`;
 /** Shared page container: wider on large screens. */
 export const CONTAINER = "mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 2xl:max-w-[92rem]";
 
-export const PAYMENT_LABEL: Record<PaymentMethod, string> = { cod: "Cash on delivery", bkash: "bKash", card: "Card" };
+export const PAYMENT_LABEL: Record<PaymentMethod, string> = { cod: "Pay after order", bkash: "bKash", card: "Card" };

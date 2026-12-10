@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, BadgeCheck } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Clock } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AvailabilityList } from "@/components/medicine/availability-list";
 import { CautionPanel } from "@/components/caution/caution-panel";
 import { RxBadge } from "@/components/shared/status-badge";
 import { NearMeButton } from "@/components/medicine/near-me-button";
+import { AutoRefresh } from "@/components/shared/auto-refresh";
 import { Photo } from "@/components/shared/photo";
 import { CITIES, DEFAULT_CITY, NEARBY_KM, formatBDT } from "@/lib/constants";
 import { medicineImage } from "@/lib/images";
@@ -14,9 +15,11 @@ import { parsePoint } from "@/lib/geo";
 import { getMedicineBySlug, sameIngredientBrands } from "@/lib/services/medicine.service";
 import { getUser } from "@/lib/services/user.service";
 import { getAvailability } from "@/lib/services/pharmacy.service";
+import { listForPatient } from "@/lib/services/prescription.service";
 import { buildCautionReport } from "@/lib/services/caution.service";
 import { getSession } from "@/lib/auth";
 import { syncDb } from "@/lib/data";
+import { rxAccess, uploadRxHref } from "@/lib/rules";
 import { cn } from "@/lib/utils";
 import type { City } from "@/lib/types";
 
@@ -41,18 +44,25 @@ export default async function MedicineDetailPage({ params, searchParams }: PageP
   // A signed-in patient also gets cautions against the medicines on their profile.
   const viewer = await getSession();
   const report = buildCautionReport([medicine.id], { patientId: viewer?.role === "patient" ? viewer.id : undefined });
+  const access = medicine.rx && viewer?.role === "patient" ? rxAccess(listForPatient(viewer.id), viewer.id, medicine.id) : undefined;
   const siblings = sameIngredientBrands(medicine);
   const reviewer = medicine.review?.reviewedBy ? getUser(medicine.review.reviewedBy) : undefined;
 
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_400px]">
+      <AutoRefresh />
       <div className="space-y-6">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
           <figure className="shrink-0 sm:w-56">
             <div className="relative aspect-[4/3] overflow-hidden rounded-xl border bg-muted">
-              <Photo src={medicineImage(medicine)} alt={`Sample photo: ${medicine.form.toLowerCase()}`} sizes="(min-width: 640px) 224px, 100vw" priority />
+              <Photo
+                src={medicineImage(medicine)}
+                alt={medicine.image ? `${medicine.brand} ${medicine.strength}` : `Sample photo: ${medicine.form.toLowerCase()}`}
+                sizes="(min-width: 640px) 224px, 100vw" priority
+                unoptimized={Boolean(medicine.image)} className={medicine.image && "object-contain"}
+              />
             </div>
-            <figcaption className="mt-1.5 text-xs text-muted-foreground">Sample photo. The actual product may look different.</figcaption>
+            {!medicine.image && <figcaption className="mt-1.5 text-xs text-muted-foreground">Sample photo. The actual product may look different.</figcaption>}
           </figure>
           <div className="min-w-0 flex-1">
             <div className="mb-2 flex flex-wrap gap-2">
@@ -71,9 +81,23 @@ export default async function MedicineDetailPage({ params, searchParams }: PageP
           </div>
         </div>
 
-        {medicine.rx && (
+        {medicine.rx && access === "covered" && (
+          <p className="flex gap-2 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+            <BadgeCheck className="mt-0.5 size-4 shrink-0" /> Prescription-only. It is on your prescription, so you can order it.
+          </p>
+        )}
+        {medicine.rx && access === "pending" && (
+          <p className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+            <Clock className="mt-0.5 size-4 shrink-0" /> Prescription-only. You uploaded a prescription for it. You can order once an admin has checked it.
+          </p>
+        )}
+        {medicine.rx && access !== "covered" && access !== "pending" && (
           <p className="flex gap-2 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" /> Prescription-only. Checkout requires a valid prescription from a verified doctor on your account.
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            <span>
+              Prescription-only. To order it, this medicine must be on a valid prescription on your account.
+              {access === "none" && <> <Link href={uploadRxHref([medicine.id])} className="font-semibold underline underline-offset-2">Upload a prescription</Link></>}
+            </span>
           </p>
         )}
 

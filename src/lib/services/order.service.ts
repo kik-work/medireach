@@ -1,8 +1,10 @@
+import { formatBDT } from "@/lib/constants";
 import { db, nextId, save } from "@/lib/data";
+import { coversTotal, isPaid, NEXT_STATUS } from "@/lib/rules";
 import type { Order, OrderStatus, Role, User } from "@/lib/types";
 import { getMedicineById } from "./medicine.service";
 import { getPharmacy } from "./pharmacy.service";
-import { authorize, collectOnDelivery, refund, type PaymentInput, type PaymentResult } from "./payment.service";
+import { authorize, refund, settle, type PaymentInput, type PaymentResult } from "./payment.service";
 import { prescribedMedicineIds, today } from "./prescription.service";
 
 export interface CartLineInput {
@@ -21,7 +23,7 @@ export type PlaceOrderResult =
   | { ok: false; error: string; blocked?: string[] };
 
 export interface PlaceOrderOptions {
-  /** Simulated payment. Default: cash on delivery. */
+  /** Simulated payment. Default: unpaid, the patient pays after ordering. */
   payment?: PaymentInput;
   /** Set when a refill subscription places the order. */
   refillId?: string;
@@ -88,20 +90,30 @@ export function placeOrder(patientId: string, lines: CartLineInput[], opts: Plac
 }
 
 const FINAL: OrderStatus[] = ["delivered", "cancelled"];
-const ADVANCE: Partial<Record<OrderStatus, OrderStatus>> = {
-  placed: "confirmed",
-  "pre-order": "confirmed",
-  confirmed: "packed",
-  packed: "delivered",
-};
 
 export type StatusResult = { ok: true; order: Order } | { ok: false; error: string; code: 403 | 404 | 422 };
 
+/** The patient pays an unpaid order of theirs (simulated). Only the exact total is accepted. */
+export function payOrder(id: string, amount: unknown, patientId: string): StatusResult {
+  const order = db.orders.find((o) => o.id === id);
+  if (!order) return { ok: false, error: "Order not found.", code: 404 };
+  if (order.patientId !== patientId) return { ok: false, error: "Not your order.", code: 403 };
+  if (FINAL.includes(order.status)) return { ok: false, error: `Order is already ${order.status}.`, code: 422 };
+  if (isPaid(order)) return { ok: false, error: "This order is already paid.", code: 422 };
+  if (typeof amount !== "number" || !coversTotal(amount, order.total)) {
+    return { ok: false, error: `Enter the exact total: ${formatBDT(order.total)}.`, code: 422 };
+  }
+  order.payment = settle(order.payment);
+  save();
+  return { ok: true, order };
+}
+
 /**
  * Who may do what:
- * - pharmacist of the order's pharmacy: advance one step, or cancel (needs a verified pharmacist)
- * - patient (owner): cancel while the order is still "placed" or "pre-order"
- * - admin: cancel any order that is not finished
+ * - patient (owner): cancel while the order is unpaid and still "placed" or "pre-order"
+ * - admin: advance one step, or cancel
+ * - pharmacist of the order's pharmacy: the same (needs a verified pharmacist)
+ * No order advances before the patient has paid it.
  */
 export function changeOrderStatus(id: string, next: OrderStatus, actor: Pick<User, "id" | "role" | "pharmacyId" | "status">): StatusResult {
   const order = db.orders.find((o) => o.id === id);
@@ -114,14 +126,17 @@ export function changeOrderStatus(id: string, next: OrderStatus, actor: Pick<Use
     if (next !== "cancelled" || !["placed", "pre-order"].includes(order.status)) {
       return { ok: false, error: "You can only cancel an order the pharmacy has not confirmed yet.", code: 422 };
     }
+    if (isPaid(order)) return { ok: false, error: "You cannot cancel an order you have paid for.", code: 422 };
   } else if (role === "pharmacist") {
     if (order.pharmacyId !== actor.pharmacyId) return { ok: false, error: "Not an order of your pharmacy.", code: 403 };
     if (actor.status !== "verified") return { ok: false, error: "Your account must be verified to handle orders.", code: 403 };
-    if (next !== "cancelled" && ADVANCE[order.status] !== next) return { ok: false, error: "Orders move one step at a time.", code: 422 };
-  } else if (role === "admin") {
-    if (next !== "cancelled") return { ok: false, error: "Admins can only cancel orders.", code: 422 };
-  } else {
+  } else if (role !== "admin") {
     return { ok: false, error: "Not allowed.", code: 403 };
+  }
+
+  if (next !== "cancelled") {
+    if (NEXT_STATUS[order.status] !== next) return { ok: false, error: "Orders move one step at a time.", code: 422 };
+    if (!isPaid(order)) return { ok: false, error: "The patient has not paid for this order yet.", code: 422 };
   }
 
   if (FINAL.includes(order.status)) return { ok: false, error: `Order is already ${order.status}.`, code: 422 };
@@ -134,7 +149,6 @@ export function changeOrderStatus(id: string, next: OrderStatus, actor: Pick<Use
     order.reserved = false;
   }
   if (next === "cancelled") order.payment = refund(order.payment);
-  if (next === "delivered") order.payment = collectOnDelivery(order.payment);
   order.status = next;
   save();
   return { ok: true, order };

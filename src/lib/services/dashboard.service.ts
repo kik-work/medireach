@@ -3,9 +3,10 @@ import type { DashboardData, DashUser } from "@/lib/dashboard-types";
 import type { Refill, User } from "@/lib/types";
 import { busySlots, listForUser } from "./appointment.service";
 import { isMedicineLive } from "@/lib/rules";
-import { listPublicProfiles } from "./doctor.service";
+import { listDirectory } from "./doctor.service";
 import { listAllMedicines, listPendingMedicines, listSubmittedBy } from "./medicine.service";
 import { listOrders } from "./order.service";
+import { addStarterStock } from "./pharmacy.service";
 import { runDueRefills } from "./refill.service";
 
 const toDash = (u: User, withContact: boolean): DashUser => ({
@@ -41,6 +42,7 @@ const consult = (doctorProfiles: DashboardData["doctorProfiles"], appointments: 
 export function getDashboardData(me: User): DashboardData {
   // Place any automatic refill that fell due while the patient was away.
   if (me.role === "patient") runDueRefills({ patientId: me.id });
+  if (me.role === "pharmacist") addStarterStock(me);
   const appointments = me.role === "patient" || me.role === "doctor" ? listForUser(me) : [];
   const base = {
     me: toDash(me, true),
@@ -62,7 +64,7 @@ export function getDashboardData(me: User): DashboardData {
         prescriptions: db.prescriptions.filter((r) => r.patientId === me.id),
         orders: listOrders({ patientId: me.id }),
         refills: db.refills.filter((r) => r.patientId === me.id),
-        ...consult(listPublicProfiles(), appointments, busySlots()),
+        ...consult(listDirectory(), appointments, busySlots()),
       };
 
     case "doctor":

@@ -173,6 +173,7 @@ erDiagram
         date createdAt
         text doctorNote
         bool callActive
+        string[] callJoined "who has been in the call"
     }
     CHAT_MESSAGE {
         string id PK
@@ -185,10 +186,16 @@ erDiagram
         string id PK
         string appointmentId FK
         string patientId FK
+        string status "requested|uploaded|reviewing|checked|reupload"
+        string testName
+        text instructions
+        date requestedAt
         string fileName
         string fileType
         text note
         date uploadedAt
+        text doctorNote
+        date checkedAt
     }
 ```
 
@@ -204,6 +211,6 @@ erDiagram
 | PRESCRIPTION | Valid 30 days from issue. Uploaded copies (`uploaded = true`) also need `reviewStatus = approved`. The file is stored at `.data/uploads/<id>`. |
 | ORDER | One per pharmacy per checkout. Payment columns are simulated; full card or wallet numbers are never stored. |
 | REFILL | `autoOrder` off by default. `approval` (pending, accepted, declined) is the pharmacy's answer to auto-order; orders are placed only when accepted. `lastRunAt` limits automatic attempts to one a day. |
-| MEDICAL_REPORT | The file is stored at `.data/uploads/<id>`. |
+| MEDICAL_REPORT | The file is stored at `.data/uploads/<id>`. `testName` is set when the doctor assigned the test; the file fields stay empty until the patient uploads the report. |
 
 Rare medicines (`MEDICINE.rare`) and nearby search (`PHARMACY.lat/lng`) together support the core objective: finding hard-to-find medicines across the country.

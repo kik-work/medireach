@@ -16,7 +16,7 @@ import { reports } from "./reports";
 import { seedPasswords } from "./accounts";
 import { hashPassword } from "@/lib/password";
 import { diffCollection, hasChanges, mergeCollection, snapshotOf, type CollectionDiff, type Snapshot } from "./overlay";
-import { mongoConfigured, readOverlay, writeOverlay } from "./mongo";
+import { clearOverlay, mongoConfigured, readOverlay, writeOverlay } from "./mongo";
 
 /** Login credentials, kept apart from the public user record. */
 export interface Account {
@@ -260,6 +260,33 @@ export function resetDb() {
   const fresh = freshData();
   for (const key of COLLECTIONS) (db as Record<keyof Db, unknown>)[key] = fresh[key];
   save();
+}
+
+/**
+ * Deletes everything stored, so the app is back on the sample data. `keep` lists record keys that stay
+ * as they are, per collection. In mongo mode this drops MongoDB's collections, uploaded files included;
+ * in file mode the files are removed separately (see clearUploadFiles in src/lib/uploads.ts).
+ */
+export function clearDb(keep: Partial<Record<keyof Db, string[]>> = {}) {
+  if (state.mode === "readonly") return refuse();
+  const now = snapshotOf(db);
+  const snap: Snapshot = { ...seedSnapshot() };
+  for (const [collection, keys] of Object.entries(keep)) {
+    const kept = new Map(snap[collection]);
+    for (const key of keys) {
+      const json = now[collection].get(key);
+      if (json !== undefined) kept.set(key, json);
+    }
+    snap[collection] = kept;
+  }
+  setDb(snap);
+  if (state.mode === "file") return write(db);
+  state.base = snap;
+  state.version++;
+  queueWrite(async () => {
+    await clearOverlay(COLLECTIONS, keep);
+    state.stored = snap;
+  });
 }
 
 /** Next id like "m16": highest numeric suffix + 1, so deleted ids are never reused. */

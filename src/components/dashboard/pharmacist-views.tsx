@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import type { LucideIcon } from "lucide-react";
 import {
   AlertTriangle, BadgeCheck, CheckCircle2, Clock, Inbox, LocateFixed, MapPin, Package, PackageCheck, PackageX, Pencil, Pill, Plus, Repeat, Save, Send, Store, Trash2, Truck, Wallet, Warehouse,
 } from "lucide-react";
@@ -13,15 +14,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { RxBadge, StatusBadge } from "@/components/shared/status-badge";
+import { MedicineImageField, type ImageChange } from "@/components/medicine/medicine-image-field";
 import { MedicineThumb } from "@/components/medicine/medicine-thumb";
+import { useDecision, type DecisionText } from "@/components/dashboard/decision-dialog";
 import { useDashboardData } from "@/components/dashboard/data-provider";
 import {
-  Callout, confirmAction, EmptyState, FilterTabs, MeterList, Notice, OrdersTable, panelClass, RecentOrders, RefillBadge, RxFileLink, SearchField, SectionHeader, selectClass, TableCard,
+  Callout, confirmAction, EmptyState, FilterTabs, MeterList, NextStepButton, Notice, OrdersTable, panelClass, RecentOrders, RefillBadge, RxFileLink, SearchField, SectionHeader, selectClass, TableCard,
   useFeedback,
 } from "@/components/dashboard/shared";
 import { bannerButton, Welcome, WelcomeChip } from "@/components/dashboard/welcome";
 import { CITIES, formatBDT } from "@/lib/constants";
-import { isPrescriptionValid } from "@/lib/rules";
+import { isPrescriptionValid, NEXT_STATUS } from "@/lib/rules";
 import { cn } from "@/lib/utils";
 import type { Medicine, Order, OrderStatus, StockItem } from "@/lib/types";
 
@@ -32,7 +35,10 @@ function usePharmacist() {
   const d = useDashboardData();
   const pharmacy = d.pharmacies[0];
   const verified = d.me.status === "verified" && pharmacy?.status === "verified";
-  return { ...d, pharmacy, verified };
+  // Orders placed from a refill subscription have their own page.
+  const shopOrders = d.orders.filter((o) => !o.refillId);
+  const refillOrders = d.orders.filter((o) => o.refillId);
+  return { ...d, pharmacy, verified, shopOrders, refillOrders };
 }
 
 function StatusNotice({ verified, userStatus, pharmacyStatus }: { verified: boolean; userStatus: string; pharmacyStatus?: string }) {
@@ -48,21 +54,44 @@ function StatusNotice({ verified, userStatus, pharmacyStatus }: { verified: bool
   return <Callout tone="warn" icon={Clock}>{text}</Callout>;
 }
 
-export function PharmacistOverview() {
-  const d = usePharmacist();
-  if (!d.pharmacy) return <EmptyState icon={Store}>No pharmacy is linked to your account. Contact the admin team.</EmptyState>;
-  const open = d.orders.filter((o) => OPEN.includes(o.status));
-  const low = d.stock.filter((s) => s.quantity > 0 && s.quantity < LOW_STOCK);
-  const out = d.stock.filter((s) => s.quantity === 0);
-  const revenue = d.orders.filter((o) => o.status === "delivered").reduce((s, o) => s + o.total, 0);
-  const medicine = (id: string) => d.medicines.find((m) => m.id === id);
-  const count = (...statuses: OrderStatus[]) => d.orders.filter((o) => statuses.includes(o.status)).length;
-  const pipeline = [
+/** How many orders stand at each step of the lifecycle. */
+function OrderPipeline({ title, icon, orders, href, linkLabel }: { title: string; icon: LucideIcon; orders: Order[]; href: string; linkLabel: string }) {
+  const count = (...statuses: OrderStatus[]) => orders.filter((o) => statuses.includes(o.status)).length;
+  const steps = [
     { label: "New", hint: "placed or pre-order", value: count("placed", "pre-order"), icon: Inbox },
     { label: "Confirmed", hint: "to pack", value: count("confirmed"), icon: CheckCircle2 },
     { label: "Packed", hint: "out for delivery", value: count("packed"), icon: PackageCheck },
     { label: "Delivered", hint: "completed", value: count("delivered"), icon: Truck },
   ];
+  return (
+    <section>
+      <SectionHeader title={title} icon={icon} href={href} linkLabel={linkLabel} />
+      <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {steps.map((s, i) => (
+          <li key={s.label} className={cn(panelClass, "p-3.5 sm:p-4", i === 0 && s.value > 0 && "ring-2 ring-amber-400/70")}>
+            <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              <s.icon className={cn("size-4", i === 0 && s.value > 0 ? "text-amber-600" : "text-primary")} /> {s.label}
+            </p>
+            <p className="mt-2 text-2xl font-semibold tabular-nums">{s.value}</p>
+            <p className="text-xs text-muted-foreground">{s.hint}</p>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+export function PharmacistOverview() {
+  const d = usePharmacist();
+  if (!d.pharmacy) return <EmptyState icon={Store}>No pharmacy is linked to your account. Contact the admin team.</EmptyState>;
+  const open = d.shopOrders.filter((o) => OPEN.includes(o.status));
+  const newOrders = d.shopOrders.filter((o) => o.status === "placed" || o.status === "pre-order");
+  const low = d.stock.filter((s) => s.quantity > 0 && s.quantity < LOW_STOCK);
+  const out = d.stock.filter((s) => s.quantity === 0);
+  // Money earned counts both kinds of order.
+  const delivered = d.orders.filter((o) => o.status === "delivered");
+  const revenue = delivered.reduce((s, o) => s + o.total, 0);
+  const medicine = (id: string) => d.medicines.find((m) => m.id === id);
   const p = d.pharmacy;
 
   return (
@@ -87,31 +116,21 @@ export function PharmacistOverview() {
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Medicines listed" value={d.stock.length} icon={Pill} href="/pharmacist/inventory" hint={`${out.length} out of stock`} />
-        <StatCard label="Open orders" value={open.length} icon={Package} tone="amber" href="/pharmacist/orders" hint={`${count("placed", "pre-order")} new`} />
+        <StatCard label="Open orders" value={open.length} icon={Package} tone="amber" href="/pharmacist/orders" hint={`${newOrders.length} new`} />
         <StatCard label="Low stock" value={low.length + out.length} icon={PackageX} tone="rose" href="/pharmacist/inventory" hint={`under ${LOW_STOCK} units or out`} />
-        <StatCard label="Delivered revenue" value={formatBDT(revenue)} icon={Wallet} tone="emerald" hint={`${count("delivered")} orders`} />
+        <StatCard label="Delivered revenue" value={formatBDT(revenue)} icon={Wallet} tone="emerald" hint={`${delivered.length} orders`} />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-6">
-          <section>
-            <SectionHeader title="Order pipeline" icon={Package} href="/pharmacist/orders" linkLabel="Manage orders" />
-            <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {pipeline.map((s, i) => (
-                <li key={s.label} className={cn(panelClass, "p-3.5 sm:p-4", i === 0 && s.value > 0 && "ring-2 ring-amber-400/70")}>
-                  <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                    <s.icon className={cn("size-4", i === 0 && s.value > 0 ? "text-amber-600" : "text-primary")} /> {s.label}
-                  </p>
-                  <p className="mt-2 text-2xl font-semibold tabular-nums">{s.value}</p>
-                  <p className="text-xs text-muted-foreground">{s.hint}</p>
-                </li>
-              ))}
-            </ol>
-          </section>
+          <OrderPipeline title="Order pipeline" icon={Package} orders={d.shopOrders} href="/pharmacist/orders" linkLabel="Manage orders" />
+          {d.refills.length + d.refillOrders.length > 0 && (
+            <OrderPipeline title="Refill pipeline" icon={Repeat} orders={d.refillOrders} href="/pharmacist/refills" linkLabel="Manage refills" />
+          )}
 
           <section>
             <SectionHeader title="Latest orders" icon={Inbox} href="/pharmacist/orders" linkLabel="All orders" />
-            <RecentOrders orders={d.orders.slice(0, 5)} show={{ patient: true }} empty="No orders yet. Orders appear here as soon as a patient buys from you." />
+            <RecentOrders orders={d.shopOrders.slice(0, 5)} show={{ patient: true }} empty="No orders yet. Orders appear here as soon as a patient buys from you." />
           </section>
         </div>
 
@@ -182,8 +201,10 @@ function StockRow({ item, medicine, name, sub, onSave, onRemove }: { item: Stock
 }
 
 /** Identity, price and type only. The reviewing doctor adds description, uses, cautions and interactions. */
-function ProposalForm({ medicine, onDone, onCancel }: { medicine?: Medicine; onDone: (label: string) => void; onCancel?: () => void }) {
+function ProposalForm({ medicine, onDone, onCancel }: { medicine?: Medicine; onDone: () => void; onCancel?: () => void }) {
   const { run } = useDashboardData();
+  const report = useDecision();
+  const [image, setImage] = useState<ImageChange>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -192,21 +213,26 @@ function ProposalForm({ medicine, onDone, onCancel }: { medicine?: Medicine; onD
     const form = e.currentTarget;
     const f = new FormData(form);
     const text = (k: string) => String(f.get(k) ?? "").trim();
+    const label = `${text("brand")} ${text("strength")}`;
     setBusy(true);
-    const r = await run(medicine ? "PATCH" : "POST", medicine ? `/api/medicines/${medicine.id}` : "/api/medicines", {
+    const r = await report(run(medicine ? "PATCH" : "POST", medicine ? `/api/medicines/${medicine.id}` : "/api/medicines", {
       brand: text("brand"), generic: text("generic"), strength: text("strength"), form: text("form"),
       manufacturer: text("manufacturer"), category: text("category"), price: Number(f.get("price")),
       ingredients: text("ingredients"), rx: f.get("rx") === "on", rare: f.get("rare") === "on",
-    });
+      quantity: Number(f.get("quantity")),
+      imageData: image,
+    }), { loading: `Sending ${label}…`, success: `${label} sent for doctor review. It joins your inventory once approved.` });
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setError(null);
     form.reset();
-    onDone(`${text("brand")} ${text("strength")}`);
+    setImage(undefined);
+    onDone();
   }
 
   return (
     <form onSubmit={onSubmit} className="space-y-3" noValidate>
+      <MedicineImageField medicine={medicine} value={image} onChange={setImage} />
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5"><Label htmlFor="pm-brand">Brand</Label><Input id="pm-brand" name="brand" defaultValue={medicine?.brand} required /></div>
         <div className="space-y-1.5"><Label htmlFor="pm-generic">Generic</Label><Input id="pm-generic" name="generic" defaultValue={medicine?.generic} required /></div>
@@ -218,7 +244,8 @@ function ProposalForm({ medicine, onDone, onCancel }: { medicine?: Medicine; onD
         <div className="space-y-1.5"><Label htmlFor="pm-maker">Manufacturer</Label><Input id="pm-maker" name="manufacturer" defaultValue={medicine?.manufacturer} required /></div>
         <div className="space-y-1.5"><Label htmlFor="pm-category">Category</Label><Input id="pm-category" name="category" defaultValue={medicine?.category} required /></div>
         <div className="space-y-1.5"><Label htmlFor="pm-price">Price (৳)</Label><Input id="pm-price" name="price" type="number" min={0} defaultValue={medicine?.price} required /></div>
-        <div className="space-y-1.5"><Label htmlFor="pm-ingredients">Ingredients</Label><Input id="pm-ingredients" name="ingredients" placeholder="comma separated" defaultValue={medicine?.ingredients.join(", ")} /></div>
+        <div className="space-y-1.5"><Label htmlFor="pm-quantity">Quantity in stock</Label><Input id="pm-quantity" name="quantity" type="number" min={0} placeholder="0" defaultValue={medicine?.submittedQuantity} /></div>
+        <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="pm-ingredients">Ingredients</Label><Input id="pm-ingredients" name="ingredients" placeholder="comma separated" defaultValue={medicine?.ingredients.join(", ")} /></div>
       </div>
       <div className="flex gap-4 text-sm">
         <label className="flex items-center gap-1.5"><input type="checkbox" name="rx" defaultChecked={medicine?.rx} /> Rx only</label>
@@ -235,7 +262,8 @@ function ProposalForm({ medicine, onDone, onCancel }: { medicine?: Medicine; onD
 
 export function PharmacistInventory() {
   const d = usePharmacist();
-  const { done, show, node } = useFeedback();
+  // The result shows in a pop-up: the form and the list can be far apart on the page.
+  const report = useDecision();
   const [editing, setEditing] = useState<Medicine | null>(null);
   const [query, setQuery] = useState("");
   const [medicineId, setMedicineId] = useState("");
@@ -255,8 +283,10 @@ export function PharmacistInventory() {
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    if (!medicineId) return;
-    const r = await done(d.run("POST", "/api/stock", { medicineId, quantity: Number(qty), price: Number(price) }), "Listing added.");
+    const m = d.medicines.find((x) => x.id === medicineId);
+    if (!m) return;
+    const name = `${m.brand} ${m.strength}`;
+    const r = await report(d.run("POST", "/api/stock", { medicineId, quantity: Number(qty), price: Number(price) }), { loading: `Adding ${name}…`, success: `${name} is now in your inventory.` });
     if (r.ok) { setMedicineId(""); setQty(""); setPrice(""); }
   }
 
@@ -269,7 +299,6 @@ export function PharmacistInventory() {
       />
       <div className="space-y-4">
         <StatusNotice verified={d.verified} userStatus={d.me.status} pharmacyStatus={d.pharmacy.status} />
-        {node}
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -292,8 +321,8 @@ export function PharmacistInventory() {
                           medicine={m}
                           name={`${m.brand} ${m.strength}`}
                           sub={`${m.generic}${m.rx ? " · Rx" : ""}${m.rare ? " · rare" : ""}`}
-                          onSave={(quantity, newPrice) => done(d.run("POST", "/api/stock", { medicineId: m.id, quantity, price: newPrice }), `${m.brand} updated.`)}
-                          onRemove={() => confirmAction(`Remove ${m.brand} from your inventory?`) && done(d.run("DELETE", `/api/stock/${m.id}`), `${m.brand} removed.`)}
+                          onSave={(quantity, newPrice) => report(d.run("POST", "/api/stock", { medicineId: m.id, quantity, price: newPrice }), { loading: `Saving ${m.brand}…`, success: `${m.brand} updated.` })}
+                          onRemove={() => confirmAction(`Remove ${m.brand} from your inventory?`) && report(d.run("DELETE", `/api/stock/${m.id}`), { loading: `Removing ${m.brand}…`, success: `${m.brand} removed.` })}
                         />
                       ))}
                     </TableBody>
@@ -323,7 +352,7 @@ export function PharmacistInventory() {
                             </TableCell>
                             <TableCell data-label="Status"><StatusBadge status={m.review?.status ?? "pending"} /></TableCell>
                             <TableCell data-label="Doctor's note" className="max-w-64 whitespace-normal text-sm text-muted-foreground max-md:max-w-none">
-                              {m.review?.status === "rejected" ? m.review.note : "Waiting for a verified doctor. It cannot be stocked until approved."}
+                              {m.review?.status === "rejected" ? m.review.note : "Waiting for a verified doctor. It joins your inventory once approved."}
                             </TableCell>
                             <TableCell className="text-right">
                               {m.review?.status === "rejected" && (
@@ -376,13 +405,13 @@ export function PharmacistInventory() {
                 ) : (
                   <>
                     <p className="text-sm text-muted-foreground">
-                      Send it for review. A verified doctor adds the clinical details and approves it. After that it appears in the list above and you can stock it.
+                      Send it for review. A verified doctor adds the clinical details and approves it. After that it joins your inventory and customers can buy it.
                     </p>
                     <ProposalForm
                       key={editing?.id ?? "new"}
                       medicine={editing ?? undefined}
                       onCancel={editing ? () => setEditing(null) : undefined}
-                      onDone={(label) => { show("ok", `${label} sent for doctor review.`); setEditing(null); }}
+                      onDone={() => setEditing(null)}
                     />
                   </>
                 )}
@@ -395,13 +424,6 @@ export function PharmacistInventory() {
   );
 }
 
-const NEXT: Partial<Record<OrderStatus, { status: OrderStatus; label: string }>> = {
-  placed: { status: "confirmed", label: "Confirm" },
-  "pre-order": { status: "confirmed", label: "Confirm" },
-  confirmed: { status: "packed", label: "Mark packed" },
-  packed: { status: "delivered", label: "Mark delivered" },
-};
-
 const FILTERS = [
   { key: "open", label: "Open" },
   { key: "delivered", label: "Delivered" },
@@ -411,26 +433,25 @@ const FILTERS = [
 
 /**
  * Patients' requests for automatic refill orders from this pharmacy. Accepting one means its order is
- * placed on each due date and lands in the order queue below, where it is confirmed like any other.
+ * placed on each due date and lands in the refill order queue, where it is confirmed like any other.
  */
 function RefillRequests() {
   const d = usePharmacist();
-  const { done, node } = useFeedback();
+  const report = useDecision();
   if (d.refills.length === 0) return null;
   // New requests first, then ongoing refills by next date.
   const rows = [...d.refills].sort((a, b) => Number(a.approval === "accepted") - Number(b.approval === "accepted") || a.nextDate.localeCompare(b.nextDate));
   const waiting = d.refills.filter((r) => r.approval !== "accepted").length;
-  const decide = (id: string, decision: "accepted" | "declined", text: string) => done(d.run("PATCH", `/api/refills/${id}/approval`, { decision }), text);
+  const decide = (id: string, decision: "accepted" | "declined", text: DecisionText) => report(d.run("PATCH", `/api/refills/${id}/approval`, { decision }), text);
 
   return (
     <section className="space-y-3">
       <SectionHeader title="Auto-refill subscriptions" icon={Repeat} count={d.refills.length} />
       {waiting > 0 && (
         <Callout tone="warn" icon={Repeat} title={`${waiting} new auto-refill request${waiting === 1 ? "" : "s"}`}>
-          Accept to have the order placed with you on each due date, cash on delivery. You still confirm, pack and deliver every order.
+          Accept to have the order placed with you on each due date. The patient pays it, then you still confirm, pack and deliver every order.
         </Callout>
       )}
-      {node}
       <ul className={cn(panelClass, "divide-y")}>
         {rows.map((r) => {
           const m = d.medicines.find((x) => x.id === r.medicineId);
@@ -457,16 +478,16 @@ function RefillRequests() {
                 {accepted ? (
                   <Button
                     size="sm" variant="outline" disabled={!d.verified}
-                    onClick={() => confirmAction(`Stop automatic orders of ${name} for ${patient}? They will have to order each refill themselves.`) && decide(r.id, "declined", "Auto-refill stopped.")}
+                    onClick={() => confirmAction(`Stop automatic orders of ${name} for ${patient}? They will have to order each refill themselves.`) && decide(r.id, "declined", { loading: "Stopping auto-refill…", success: "Auto-refill stopped." })}
                   >
                     Stop
                   </Button>
                 ) : (
                   <>
-                    <Button size="sm" disabled={!d.verified} onClick={() => decide(r.id, "accepted", `Accepted. ${name} for ${patient} is now an ongoing refill.`)}>Accept</Button>
+                    <Button size="sm" disabled={!d.verified} onClick={() => decide(r.id, "accepted", { loading: "Accepting request…", success: `Accepted. ${name} for ${patient} is now an ongoing refill.` })}>Accept</Button>
                     <Button
                       size="sm" variant="destructive" disabled={!d.verified}
-                      onClick={() => confirmAction(`Decline automatic orders of ${name} for ${patient}?`) && decide(r.id, "declined", "Request declined.")}
+                      onClick={() => confirmAction(`Decline automatic orders of ${name} for ${patient}?`) && decide(r.id, "declined", { loading: "Declining request…", success: "Request declined." })}
                     >
                       Decline
                     </Button>
@@ -481,12 +502,13 @@ function RefillRequests() {
   );
 }
 
-export function PharmacistOrders() {
+/** Orders with their status filter and the buttons that move each one through the lifecycle. */
+function OrderQueue({ orders, empty }: { orders: Order[]; empty: string }) {
   const d = usePharmacist();
-  const { done, node } = useFeedback();
+  const report = useDecision();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("open");
 
-  const shown = d.orders.filter((o) => (filter === "all" ? true : filter === "open" ? OPEN.includes(o.status) : o.status === filter));
+  const shown = orders.filter((o) => (filter === "all" ? true : filter === "open" ? OPEN.includes(o.status) : o.status === filter));
 
   /** Compliance: every Rx-only line must be covered by a valid prescription of that patient. */
   function rxCheck(o: Order) {
@@ -507,39 +529,61 @@ export function PharmacistOrders() {
   }
 
   return (
+    <div className="space-y-4">
+      <FilterTabs
+        label="Order filter"
+        value={filter}
+        onChange={setFilter}
+        items={FILTERS.map((f) => ({
+          key: f.key,
+          label: f.label,
+          count: orders.filter((o) => (f.key === "all" ? true : f.key === "open" ? OPEN.includes(o.status) : o.status === f.key)).length,
+        }))}
+      />
+      <OrdersTable
+        orders={shown}
+        show={{ patient: true }}
+        empty={empty}
+        note={rxCheck}
+        actions={(o) => {
+          if (!NEXT_STATUS[o.status]) return <StatusBadge status={o.status} />;
+          return (
+            <>
+              <NextStepButton order={o} disabled={!d.verified} />
+              <Button size="sm" variant="destructive" disabled={!d.verified} onClick={() => confirmAction(`Reject order ${o.id}?`) && report(d.run("PATCH", `/api/orders/${o.id}`, { status: "cancelled" }), { loading: `Rejecting ${o.id}…`, success: `${o.id} cancelled.` })}>Reject</Button>
+            </>
+          );
+        }}
+      />
+    </div>
+  );
+}
+
+export function PharmacistOrders() {
+  const d = usePharmacist();
+  return (
     <>
-      <PageHeader title="Orders" description="Receive orders, check prescriptions on Rx-only items and move each order through fulfilment." />
+      <PageHeader title="Orders" description="Receive orders, check prescriptions on Rx-only items and move each paid order through fulfilment." />
       <div className="space-y-4">
         <StatusNotice verified={d.verified} userStatus={d.me.status} pharmacyStatus={d.pharmacy?.status} />
-        {node}
+        <OrderQueue orders={d.shopOrders} empty="No orders in this view." />
+      </div>
+    </>
+  );
+}
+
+export function PharmacistRefills() {
+  const d = usePharmacist();
+  return (
+    <>
+      <PageHeader title="Refill orders" description="Answer auto-refill requests and move each paid refill order through fulfilment." />
+      <div className="space-y-6">
+        <StatusNotice verified={d.verified} userStatus={d.me.status} pharmacyStatus={d.pharmacy?.status} />
         <RefillRequests />
-        {d.refills.length > 0 && <SectionHeader title="Orders" icon={Package} count={d.orders.length} />}
-        <FilterTabs
-          label="Order filter"
-          value={filter}
-          onChange={setFilter}
-          items={FILTERS.map((f) => ({
-            key: f.key,
-            label: f.label,
-            count: d.orders.filter((o) => (f.key === "all" ? true : f.key === "open" ? OPEN.includes(o.status) : o.status === f.key)).length,
-          }))}
-        />
-        <OrdersTable
-          orders={shown}
-          show={{ patient: true }}
-          empty="No orders in this view."
-          note={rxCheck}
-          actions={(o) => {
-            const next = NEXT[o.status];
-            if (!next) return <StatusBadge status={o.status} />;
-            return (
-              <>
-                <Button size="sm" disabled={!d.verified} onClick={() => done(d.run("PATCH", `/api/orders/${o.id}`, { status: next.status }), `${o.id}: ${next.status}.`)}>{next.label}</Button>
-                <Button size="sm" variant="destructive" disabled={!d.verified} onClick={() => confirmAction(`Reject order ${o.id}?`) && done(d.run("PATCH", `/api/orders/${o.id}`, { status: "cancelled" }), `${o.id} cancelled.`)}>Reject</Button>
-              </>
-            );
-          }}
-        />
+        <section>
+          <SectionHeader title="Refill orders" icon={Package} count={d.refillOrders.length} />
+          <OrderQueue orders={d.refillOrders} empty="No refill orders in this view. An accepted refill places its order on the due date." />
+        </section>
       </div>
     </>
   );

@@ -14,6 +14,7 @@ interface Props {
   otherName: string;
   /** true while the call is running on the server (the other person started it). */
   active: boolean;
+  /** Also runs when joining, so the server knows that both people were in the call. */
   onStart: () => Promise<void>;
   onEnd: () => Promise<void>;
 }
@@ -63,7 +64,7 @@ export function DemoVideoCall({ otherName, active, onStart, onEnd }: Props) {
         {active ? (
           <>
             <p className="font-semibold">{otherName} is calling…</p>
-            <Button className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={join}><PhoneCall /> Join call</Button>
+            <Button className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={busy} onClick={start}><PhoneCall /> {busy ? "Joining…" : "Join call"}</Button>
           </>
         ) : (
           <>

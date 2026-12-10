@@ -57,7 +57,7 @@ Copy [.env.example](.env.example) to `.env.local`. Everything is optional for lo
 - `mongo` - every API request loads the latest changes from MongoDB and answers only after its own changes are stored.
 - `readonly` - `MONGODB_URI` is set but MongoDB cannot be reached: the last loaded data (or the sample data) is shown, saving answers 503, and a banner says so. MongoDB is tried again after 30 seconds.
 
-In MongoDB, each collection (`medicines`, `pharmacies`, `users`, `accounts`, `orders`, …) holds only changed records, keyed by the app's id. `{ _deleted: true }` marks a removed sample record, `_order` keeps list order, and `uploads` holds files. Deleting a document puts that record back to its sample version.
+In MongoDB, each collection (`medicines`, `pharmacies`, `users`, `accounts`, `orders`, …) holds only changed records, keyed by the app's id. `{ _deleted: true }` marks a removed sample record, `_order` keeps list order, and `uploads` holds files. Deleting a document puts that record back to its sample version. When storage runs low, the admin can delete everything at once with **Clear database** on `/admin/profile`; the sample data and the admin login stay.
 
 ## Demo accounts
 
@@ -76,6 +76,7 @@ Patients and doctors log in at `/login`. The admin logs in at `/admin`.
 - **Rx gating:** as the patient, add an Rx-only medicine to the cart without a prescription. Checkout is blocked until a doctor issues one or an admin approves an uploaded copy.
 - **AI caution layer:** add Napa and Ace to the cart (both paracetamol), or Warf and Ecosprin (major interaction). Signed in as a patient, the panel also checks against your prescriptions, refills and recent orders.
 - **Simulated payment:** at checkout choose bKash (`01712345678`) or card (`4242 4242 4242 4242`, any future expiry). `…0000` bKash numbers and `4000 0000 0000 0002` are declined on purpose.
+- **Order lifecycle:** as the patient, place an order with "Pay after order", press Pay in My orders and enter the total. Then, as the admin or the pharmacist, open Orders and confirm, pack and deliver it.
 - **Refills:** subscribe at `/patient/refills` and switch on auto-order to have the order placed on the due date.
 
 ## Documentation

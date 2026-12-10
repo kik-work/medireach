@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/lib/data";
-import { addDays, today } from "@/lib/rules";
-import { changeOrderStatus, placeOrder } from "@/lib/services/order.service";
+import { addDays, rxAccess, today } from "@/lib/rules";
+import { changeOrderStatus, payOrder, placeOrder } from "@/lib/services/order.service";
 import { freshDb, PATIENT, PHARMACY, prescribe, setStock, stockOf } from "./helpers";
 
 const patient = () => db.users.find((u) => u.id === PATIENT)!;
@@ -31,6 +31,29 @@ describe("prescription bridge (Rx gating)", () => {
     prescribe(["m12"], { validUntil: addDays(today(), -1) });
     prescribe(["m12"], { uploaded: true, doctorId: "", review: { status: "pending" } });
     expect(placeOrder(PATIENT, [line("m12")]).ok).toBe(false);
+  });
+
+  it("needs this very medicine on the patient's own prescription", () => {
+    prescribe(["m01", "m13"]);
+    prescribe(["m12"], { patientId: "u-someone-else" });
+    expect(placeOrder(PATIENT, [line("m12")])).toMatchObject({ ok: false, blocked: ["Warf"] });
+  });
+
+  it("accepts an uploaded copy once an admin approved it", () => {
+    prescribe(["m12"], { uploaded: true, doctorId: "", review: { status: "approved" } });
+    expect(placeOrder(PATIENT, [line("m12")]).ok).toBe(true);
+  });
+
+  it("refuses the whole cart when one Rx medicine in it is not prescribed", () => {
+    expect(placeOrder(PATIENT, [line("m01"), line("m12")])).toMatchObject({ ok: false, blocked: ["Warf"] });
+    expect(stockOf("m01")).toBe(50);
+  });
+
+  it("tells covered, waiting and missing medicines apart", () => {
+    prescribe(["m12"]);
+    prescribe(["m13"], { uploaded: true, doctorId: "", review: { status: "pending" } });
+    prescribe(["m14"], { uploaded: true, doctorId: "", review: { status: "rejected" } });
+    expect(["m12", "m13", "m14", "m15"].map((id) => rxAccess(db.prescriptions, PATIENT, id))).toEqual(["covered", "pending", "none", "none"]);
   });
 
   it("sells over-the-counter medicines without a prescription", () => {
@@ -66,42 +89,65 @@ describe("stock, pre-orders and status", () => {
     expect(r.ok && r.orders.map((o) => o.pharmacyId).sort()).toEqual(["ph1", "ph3"]);
   });
 
-  it("pharmacist moves an order one step at a time; the patient cannot", () => {
+  it.each([["pharmacist", pharmacist], ["admin", admin]])("%s moves a paid order one step at a time; the patient cannot", (_role, staff) => {
     const r = placeOrder(PATIENT, [line("m01")]);
     if (!r.ok) throw new Error(r.error);
     const id = r.orders[0].id;
-    expect(changeOrderStatus(id, "packed", pharmacist())).toMatchObject({ ok: false, code: 422 });
+    payOrder(id, 12, PATIENT);
+    expect(changeOrderStatus(id, "packed", staff())).toMatchObject({ ok: false, code: 422 });
     expect(changeOrderStatus(id, "confirmed", patient())).toMatchObject({ ok: false, code: 422 });
-    for (const step of ["confirmed", "packed", "delivered"] as const) expect(changeOrderStatus(id, step, pharmacist()).ok).toBe(true);
+    for (const step of ["confirmed", "packed", "delivered"] as const) expect(changeOrderStatus(id, step, staff()).ok).toBe(true);
     expect(changeOrderStatus(id, "cancelled", admin())).toMatchObject({ ok: false, code: 422 });
   });
 
   it("the patient cannot cancel once the pharmacy confirmed", () => {
     const r = placeOrder(PATIENT, [line("m01")]);
     if (!r.ok) throw new Error(r.error);
-    changeOrderStatus(r.orders[0].id, "confirmed", pharmacist());
+    // Orders confirmed before payments were required can still be unpaid.
+    db.orders.find((o) => o.id === r.orders[0].id)!.status = "confirmed";
     expect(changeOrderStatus(r.orders[0].id, "cancelled", patient()).ok).toBe(false);
   });
 });
 
 describe("simulated payment", () => {
-  it("cash on delivery is unpaid until delivered", () => {
-    const r = placeOrder(PATIENT, [line("m01")]);
+  it("an order waits for the patient's payment before anyone can move it forward", () => {
+    const r = placeOrder(PATIENT, [line("m01", 2)]);
     if (!r.ok) throw new Error(r.error);
-    const id = r.orders[0].id;
-    expect(r.orders[0].payment).toEqual({ method: "cod", status: "unpaid" });
-    for (const step of ["confirmed", "packed", "delivered"] as const) changeOrderStatus(id, step, pharmacist());
-    expect(db.orders.find((o) => o.id === id)!.payment).toMatchObject({ method: "cod", status: "paid" });
+    const order = r.orders[0];
+    expect(order.payment).toEqual({ method: "cod", status: "unpaid" });
+    for (const staff of [pharmacist(), admin()]) expect(changeOrderStatus(order.id, "confirmed", staff)).toMatchObject({ ok: false, code: 422 });
+
+    for (const amount of [0, 23, 25, -24, "24", undefined, NaN]) expect(payOrder(order.id, amount, PATIENT)).toMatchObject({ ok: false, code: 422 });
+    expect(payOrder(order.id, 24, "u-pat2")).toMatchObject({ ok: false, code: 403 });
+    expect(order.payment!.status).toBe("unpaid");
+
+    expect(payOrder(order.id, 24, PATIENT).ok).toBe(true);
+    expect(order).toMatchObject({ status: "placed", payment: { status: "paid" } });
+    expect(payOrder(order.id, 24, PATIENT)).toMatchObject({ ok: false, code: 422 });
+    expect(changeOrderStatus(order.id, "confirmed", admin()).ok).toBe(true);
   });
 
-  it("a card is charged at once, masked, and refunded on cancel", () => {
+  it("the patient can cancel only before paying; staff cancel a paid order with a refund", () => {
+    const r = placeOrder(PATIENT, [line("m01"), line("m01", 1, "ph1")]);
+    if (!r.ok) throw new Error(r.error);
+    const [a, b] = r.orders;
+    payOrder(a.id, a.total, PATIENT);
+    expect(changeOrderStatus(a.id, "cancelled", patient())).toMatchObject({ ok: false, code: 422 });
+    expect(a).toMatchObject({ status: "placed", payment: { status: "paid" } });
+    expect(changeOrderStatus(b.id, "cancelled", patient()).ok).toBe(true);
+    expect(changeOrderStatus(a.id, "cancelled", admin()).ok).toBe(true);
+    expect(a.payment!.status).toBe("refunded");
+    expect(payOrder(b.id, b.total, PATIENT)).toMatchObject({ ok: false, code: 422 });
+  });
+
+  it("a card is charged at once, masked, and refunded when the admin cancels", () => {
     const r = placeOrder(PATIENT, [line("m01")], { payment: { method: "card", account: "4242 4242 4242 4242", expiry: "12/99" } });
     if (!r.ok) throw new Error(r.error);
     const p = r.orders[0].payment!;
     expect(p).toMatchObject({ method: "card", status: "paid", account: "4242" });
     expect(p.ref).toMatch(/^SIM-CD-/);
     expect(JSON.stringify(db.orders)).not.toContain("4242424242424242");
-    changeOrderStatus(r.orders[0].id, "cancelled", patient());
+    changeOrderStatus(r.orders[0].id, "cancelled", admin());
     expect(db.orders.find((o) => o.id === r.orders[0].id)!.payment!.status).toBe("refunded");
   });
 

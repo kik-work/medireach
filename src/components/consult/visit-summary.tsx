@@ -6,9 +6,10 @@ import { Paperclip, UserRound } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
 import { ModeLabel } from "@/components/consult/parts";
+import { ReportBadge } from "@/components/consult/reports-dialog";
 import { useDashboardData } from "@/components/dashboard/data-provider";
 import { api } from "@/lib/api";
-import { formatDay, type RoomData } from "@/lib/consult";
+import { formatDay, reportTitle, type RoomData } from "@/lib/consult";
 import type { Appointment, MedicalReport } from "@/lib/types";
 
 /** What the doctor needs while writing a prescription from a consultation: who, why, test reports, earlier prescriptions. */
@@ -46,16 +47,17 @@ export function VisitSummary({ appointment }: { appointment: Appointment }) {
           {reports === null ? (
             <p className="text-muted-foreground">Loading…</p>
           ) : reports.length === 0 ? (
-            <p className="text-muted-foreground">The patient has not attached any report.</p>
+            <p className="text-muted-foreground">No test reports for this visit.</p>
           ) : (
             <ul className="divide-y rounded-lg border">
               {reports.map((r) => (
                 <li key={r.id} className="flex items-center gap-2 p-2">
                   <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1">
-                    {r.fileType ? <a href={`/api/appointments/${r.appointmentId}/reports/${r.id}`} target="_blank" rel="noopener noreferrer" className="block truncate font-medium text-primary hover:underline">{r.fileName}</a> : <span className="block truncate font-medium">{r.fileName}</span>}
-                    <span className="block truncate text-xs text-muted-foreground">{r.uploadedAt}{r.note ? ` · ${r.note}` : ""}</span>
+                    {r.fileType ? <a href={`/api/appointments/${r.appointmentId}/reports/${r.id}`} target="_blank" rel="noopener noreferrer" className="block truncate font-medium text-primary hover:underline">{reportTitle(r)}</a> : <span className="block truncate font-medium">{reportTitle(r)}</span>}
+                    <span className="block truncate text-xs text-muted-foreground">{r.uploadedAt ?? r.requestedAt}{r.note ? ` · ${r.note}` : ""}</span>
                   </span>
+                  <ReportBadge report={r} />
                 </li>
               ))}
             </ul>

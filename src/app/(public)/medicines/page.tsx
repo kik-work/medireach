@@ -1,5 +1,6 @@
 import { MedicineCard } from "@/components/medicine/medicine-card";
 import { MedicineFilters } from "@/components/medicine/medicine-filters";
+import { AutoRefresh } from "@/components/shared/auto-refresh";
 import { PageBanner } from "@/components/shared/page-banner";
 import { IMAGES } from "@/lib/images";
 import { syncDb } from "@/lib/data";
@@ -20,6 +21,7 @@ export default async function MedicinesPage({ searchParams }: PageProps<"/medici
 
   return (
     <>
+      <AutoRefresh />
       <PageBanner title="Medicine catalogue" description="Search by brand, generic name or condition." image={IMAGES.pills} />
 
       <MedicineFilters

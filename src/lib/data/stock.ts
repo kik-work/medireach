@@ -11,6 +11,9 @@ const row = (pharmacyId: string, medicineId: string, quantity: number, markup = 
 
 const common = ["m01", "m02", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10", "m11"];
 
+/** What a new pharmacy's inventory starts with. */
+export const starterMedicineIds = common.slice(0, 8);
+
 /** Common medicines are widely stocked; rare ones (m12–m15) only at a few pharmacies. */
 export const stock: StockItem[] = [
   ...["ph1", "ph2", "ph3", "ph4"].flatMap((p, i) =>

@@ -95,8 +95,13 @@ function pick(pool: string[], id: string): string {
   return pool[hash % pool.length];
 }
 
-/** A sample photo for the medicine's dosage form. The same medicine always gets the same photo. */
-export function medicineImage(m: Pick<Medicine, "id" | "form">, w = 900): string {
+/**
+ * The medicine's uploaded picture. Without one: a sample photo of its dosage form, always the same for the same medicine.
+ * Show an uploaded picture with next/image's `unoptimized`: it is small already, and the optimizer
+ * does not pass on the login cookie that the picture of a medicine under review needs.
+ */
+export function medicineImage(m: Pick<Medicine, "id" | "form" | "image">, w = 900): string {
+  if (m.image) return `/api/medicines/${m.id}/image?v=${m.image.version}`;
   return u(pick(MEDICINE_PHOTOS[m.form] ?? MEDICINE_PHOTOS.Tablet, m.id), w);
 }
 

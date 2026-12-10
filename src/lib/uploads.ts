@@ -4,7 +4,7 @@ import { DATA_DIR, dbMode, queueWrite } from "@/lib/data";
 import { deleteUpload, getUpload, putUpload } from "@/lib/data/mongo";
 
 /**
- * Uploaded files (prescriptions and test reports), stored next to the JSON database in .data/uploads/<record id>,
+ * Uploaded files (prescriptions, test reports and medicine pictures), stored next to the JSON database in .data/uploads/<record id>,
  * or in MongoDB's `uploads` collection when MONGODB_URI is set.
  * Only photos (JPEG, PNG, WebP) and PDFs are accepted. The first bytes must match the declared
  * type, so a renamed HTML or script file is refused.
@@ -77,4 +77,16 @@ export function removeUpload(id: string) {
   } catch {
     // Nothing to remove.
   }
+}
+
+/** Content-Disposition header for a stored file. A name outside ASCII (e.g. Bangla) goes in `filename*`: a header cannot carry it as is. */
+export function contentDisposition(kind: "inline" | "attachment", name: string) {
+  const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  const encoded = encodeURIComponent(name.toWellFormed()).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${kind}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
+/** File mode: removes every uploaded file. In mongo mode clearDb drops them with the other collections. */
+export function clearUploadFiles() {
+  if (dbMode() === "file") fs.rmSync(DIR, { recursive: true, force: true });
 }

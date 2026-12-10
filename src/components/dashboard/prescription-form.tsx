@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
+import { FileUp, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,6 +9,7 @@ import { MedicineThumb } from "@/components/medicine/medicine-thumb";
 import { useDashboardData, type DashUser } from "@/components/dashboard/data-provider";
 import { Notice, selectClass } from "@/components/dashboard/shared";
 import { today, VALID_DAYS } from "@/lib/rules";
+import { cn } from "@/lib/utils";
 import type { Prescription } from "@/lib/types";
 
 const MAX_ROWS = 10;
@@ -21,7 +22,7 @@ const blank = (): Row => ({ medicineId: "", dose: "", days: "" });
 type Props =
   | { mode: "issue"; patients: DashUser[]; onDone: () => void; defaultPatientId?: string; appointmentId?: string }
   | { mode: "edit"; rx: Prescription; onDone: () => void; onCancel: () => void }
-  | { mode: "upload"; onDone: () => void };
+  | { mode: "upload"; onDone: () => void; onCancel: () => void; medicineIds?: string[] };
 
 /**
  * Doctor: issue a new prescription, or edit one they issued.
@@ -60,9 +61,12 @@ export function PrescriptionForm(props: Props) {
     reader.onerror = () => setError("The file could not be read.");
     reader.readAsDataURL(file);
   }
-  const [rows, setRows] = useState<Row[]>(() =>
-    rx ? rx.items.map((i) => ({ medicineId: i.medicineId, dose: i.dose, days: String(i.days) })) : [blank(), blank()],
-  );
+  const [rows, setRows] = useState<Row[]>(() => {
+    if (rx) return rx.items.map((i) => ({ medicineId: i.medicineId, dose: i.dose, days: String(i.days) }));
+    if (props.mode !== "upload") return [blank(), blank()];
+    const wanted = medicines.filter((m) => props.medicineIds?.includes(m.id)).slice(0, MAX_ROWS);
+    return wanted.length ? wanted.map((m) => ({ ...blank(), medicineId: m.id })) : [blank()];
+  });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -90,7 +94,17 @@ export function PrescriptionForm(props: Props) {
 
   return (
     <form onSubmit={onSubmit} className="space-y-5" noValidate>
-      <div className="grid gap-4 sm:grid-cols-2">
+      {isUpload && (
+        <label htmlFor="file" className="relative flex cursor-pointer items-center gap-4 rounded-xl border-2 border-dashed p-4 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 hover:border-primary hover:bg-primary/5">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><FileUp className="size-5" /></span>
+          <span className="min-w-0">
+            <span className="block truncate font-medium">{fileName || "Choose a photo or PDF"}</span>
+            <span className="block text-xs text-muted-foreground">{fileName ? "Tap to change" : "Up to 3 MB"}</span>
+          </span>
+          <input id="file" type="file" accept={ACCEPTED.join(",")} className="sr-only" onChange={(e) => pickFile(e.target.files?.[0])} />
+        </label>
+      )}
+      <div className={cn("grid gap-4", isUpload ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
         {props.mode === "issue" && (
           <div className="space-y-1.5">
             <Label htmlFor="patientId">Patient</Label>
@@ -101,7 +115,7 @@ export function PrescriptionForm(props: Props) {
         )}
         {isUpload && (
           <div className="space-y-1.5">
-            <Label htmlFor="doctorName">Prescribing doctor (optional)</Label>
+            <Label htmlFor="doctorName">Doctor (optional)</Label>
             <Input id="doctorName" className="h-10" value={doctorName} onChange={(e) => setDoctorName(e.target.value)} placeholder="e.g. Dr. A. Rahman" />
           </div>
         )}
@@ -110,16 +124,10 @@ export function PrescriptionForm(props: Props) {
           <Input id="diagnosis" className="h-10" value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} placeholder="e.g. Hypertension" />
         </div>
         {isUpload && (
-          <>
-            <div className="space-y-1.5">
-              <Label htmlFor="issuedAt">Date on prescription</Label>
-              <Input id="issuedAt" type="date" className="h-10" max={today()} value={issuedAt} onChange={(e) => setIssuedAt(e.target.value || today())} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="file">Photo or PDF (max 3 MB)</Label>
-              <Input id="file" type="file" accept={ACCEPTED.join(",")} className="h-10 pt-1.5" onChange={(e) => pickFile(e.target.files?.[0])} />
-            </div>
-          </>
+          <div className="space-y-1.5">
+            <Label htmlFor="issuedAt">Date on prescription</Label>
+            <Input id="issuedAt" type="date" className="h-10" max={today()} value={issuedAt} onChange={(e) => setIssuedAt(e.target.value || today())} />
+          </div>
         )}
         {isEdit && (
           <div className="space-y-1.5">
@@ -132,8 +140,8 @@ export function PrescriptionForm(props: Props) {
       <div className="space-y-2">
         <Label>Medicines</Label>
         {rows.map((r, i) => (
-          <div key={i} className="grid gap-2 sm:grid-cols-[1.4fr_1fr_90px_auto]">
-            <div className="flex min-w-0 items-center gap-2">
+          <div key={i} className="grid grid-cols-[minmax(0,1fr)_5rem_auto] gap-2 sm:grid-cols-[1.4fr_1fr_90px_auto]">
+            <div className="col-span-3 flex min-w-0 items-center gap-2 sm:col-span-1">
               <MedicineThumb medicine={medicines.find((m) => m.id === r.medicineId)} className="size-10" />
               <select className={selectClass} value={r.medicineId} onChange={(e) => setRow(i, { medicineId: e.target.value })} aria-label={`Medicine ${i + 1}`}>
                 <option value="">{i === 0 ? "Select medicine…" : "(optional)"}</option>
@@ -156,10 +164,9 @@ export function PrescriptionForm(props: Props) {
 
       {!isEdit && (
         <p className="text-xs text-muted-foreground">
-          Valid for {VALID_DAYS} days from the prescription date.{" "}
           {isUpload
-            ? "An admin checks the file first. Rx-only medicines on it unlock once it is approved."
-            : "Rx-only medicines on it become purchasable for the patient."}
+            ? `An admin checks it before you can order. Valid for ${VALID_DAYS} days.`
+            : `Valid for ${VALID_DAYS} days from the prescription date. Rx-only medicines on it become purchasable for the patient.`}
         </p>
       )}
       {error && <Notice kind="err">{error}</Notice>}
@@ -167,7 +174,7 @@ export function PrescriptionForm(props: Props) {
         <Button type="submit" className="h-10" disabled={busy}>
           {busy ? "Saving…" : isEdit ? "Save changes" : isUpload ? "Upload prescription" : "Issue prescription"}
         </Button>
-        {props.mode === "edit" && <Button type="button" variant="outline" className="h-10" onClick={props.onCancel}>Cancel</Button>}
+        {props.mode !== "issue" && <Button type="button" variant="outline" className="h-10" onClick={props.onCancel}>Cancel</Button>}
       </div>
     </form>
   );

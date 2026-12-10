@@ -3,16 +3,18 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
-  CalendarCheck, ClipboardCheck, FilePlus, FileText, LayoutDashboard, Package, Pill, Repeat, Search, ShieldCheck, ShoppingCart, Sparkles, Stethoscope, Store, UserRound, Warehouse,
+  CalendarCheck, ClipboardCheck, FileCheck, FilePlus, FileText, LayoutDashboard, Package, Pill, Repeat, Search, ShoppingCart, Sparkles, Stethoscope, Store, UserRound, Warehouse,
 } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { AdminLogin } from "@/components/auth/admin-login";
 import { useCart } from "@/components/cart/cart-provider";
 import { DashboardDataProvider, useDashboardData, type DashboardData } from "@/components/dashboard/data-provider";
+import { DecisionProvider } from "@/components/dashboard/decision-dialog";
 import { DashboardShell, type NavGroup } from "@/components/layout/dashboard-shell";
 import { ROLE_HOME, ROLE_LABEL } from "@/lib/constants";
 import { isLive } from "@/lib/consult";
-import { addDays, today } from "@/lib/rules";
+import { addDays, isPaid, needsPayment, NEXT_STATUS, today } from "@/lib/rules";
+import { pendingDoctors, pendingPharmacies, pendingUploads } from "@/lib/verifications";
 import type { Session } from "@/lib/session";
 import type { Role } from "@/lib/types";
 
@@ -40,7 +42,8 @@ const NAV: Record<Role, (d: DashboardData, c: Counts) => NavGroup[]> = {
         { href: "/medicines", label: "Find medicine", icon: Search, tab: "Medicine" },
         { href: "/medicines?rare=1", label: "Rare medicines", icon: Sparkles },
         { href: "/cart", label: "Cart", icon: ShoppingCart, badge: c.cart },
-        { href: "/patient/orders", label: "My orders", icon: Package, tab: "Orders" },
+        // Orders to pay.
+        { href: "/patient/orders", label: "My orders", icon: Package, tab: "Orders", badge: d.orders.filter(needsPayment).length },
       ],
     },
   ],
@@ -72,34 +75,41 @@ const NAV: Record<Role, (d: DashboardData, c: Counts) => NavGroup[]> = {
       items: [
         {
           href: "/pharmacist/orders", label: "Orders", icon: Package, tab: "Orders",
-          // New orders plus auto-refill requests waiting for an answer.
-          badge: d.orders.filter((o) => o.status === "placed" || o.status === "pre-order").length + d.refills.filter((r) => r.approval !== "accepted").length,
+          badge: d.orders.filter((o) => !o.refillId && (o.status === "placed" || o.status === "pre-order")).length,
+        },
+        {
+          href: "/pharmacist/refills", label: "Refill orders", icon: Repeat, tab: "Refills",
+          // New refill orders plus auto-refill requests waiting for an answer.
+          badge: d.orders.filter((o) => o.refillId && (o.status === "placed" || o.status === "pre-order")).length + d.refills.filter((r) => r.approval !== "accepted").length,
         },
         { href: "/pharmacist/inventory", label: "Inventory", icon: Warehouse, tab: "Stock" },
-        { href: "/pharmacist/pharmacy", label: "My pharmacy", icon: Store, tab: "Pharmacy" },
+        { href: "/pharmacist/pharmacy", label: "My pharmacy", icon: Store },
       ],
     },
   ],
   admin: (d) => [
     { items: [{ href: "/admin", label: "Dashboard", icon: LayoutDashboard, tab: "Home" }] },
     {
-      title: "Moderation",
+      title: "Verifications",
       items: [
-        {
-          href: "/admin/verifications", label: "Verifications", icon: ShieldCheck, tab: "Verify",
-          badge:
-            d.users.filter((u) => u.role !== "patient" && u.status === "pending").length +
-            d.pharmacies.filter((p) => p.status === "pending").length +
-            d.prescriptions.filter((r) => r.uploaded && r.review?.status === "pending").length,
-        },
-        { href: "/admin/pharmacies", label: "Pharmacies", icon: Store },
+        { href: "/admin/doctors", label: "Doctors", icon: Stethoscope, tab: "Doctors", badge: pendingDoctors(d).length },
+        { href: "/admin/pharmacies", label: "Pharmacies", icon: Store, badge: pendingPharmacies(d).length },
+      ],
+    },
+    {
+      title: "Patients",
+      items: [
+        { href: "/admin/prescriptions", label: "Uploaded prescriptions", icon: FileText, badge: pendingUploads(d).length },
+        { href: "/admin/prescriptions/approved", label: "Approved prescriptions", icon: FileCheck },
+        { href: "/admin/patients", label: "Patient accounts", icon: UserRound },
       ],
     },
     {
       title: "Catalogue",
       items: [
         { href: "/admin/medicines", label: "Medicine database", icon: Pill, tab: "Medicines", badge: d.medicines.filter((m) => m.review?.status === "pending").length },
-        { href: "/admin/orders", label: "Orders", icon: Package, tab: "Orders" },
+        // Paid orders waiting for their next step.
+        { href: "/admin/orders", label: "Orders", icon: Package, tab: "Orders", badge: d.orders.filter((o) => NEXT_STATUS[o.status] && isPaid(o)).length },
       ],
     },
   ],
@@ -148,8 +158,10 @@ export function RoleDashboard({ role, children }: { role: Role; children: React.
   if (!ready) return <Splash />;
   if (allowed && user) {
     return (
-      <DashboardDataProvider>
-        <RoleShell role={role} user={user}>{children}</RoleShell>
+      <DashboardDataProvider key={user.id}>
+        <DecisionProvider>
+          <RoleShell role={role} user={user}>{children}</RoleShell>
+        </DecisionProvider>
       </DashboardDataProvider>
     );
   }

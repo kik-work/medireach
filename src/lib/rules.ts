@@ -1,4 +1,4 @@
-import type { Medicine, Prescription, Refill } from "@/lib/types";
+import type { Medicine, Order, OrderStatus, Prescription, Refill } from "@/lib/types";
 
 /** Date and prescription rules shared by the server and the dashboards. */
 export const VALID_DAYS = 30;
@@ -19,11 +19,12 @@ export const isPrescriptionApproved = (rx: Pick<Prescription, "uploaded" | "revi
 
 export const isPrescriptionValid = (rx: Prescription) => isPrescriptionApproved(rx) && rx.validUntil >= today();
 
-export type PrescriptionState = "valid" | "expired" | "pending" | "rejected";
+export type PrescriptionState = "valid" | "expired" | "pending" | "rejected" | "suspended";
 
 /** What the prescription badges show. Review state comes first: an unreviewed copy is never "valid". */
 export function prescriptionState(rx: Prescription): PrescriptionState {
   if (rx.uploaded && rx.review?.status === "rejected") return "rejected";
+  if (rx.uploaded && rx.review?.status === "suspended") return "suspended";
   if (!isPrescriptionApproved(rx)) return "pending";
   return rx.validUntil >= today() ? "valid" : "expired";
 }
@@ -31,6 +32,35 @@ export function prescriptionState(rx: Prescription): PrescriptionState {
 /** Medicine ids a patient may buy as Rx: items of their valid prescriptions (issued, or uploaded and approved). */
 export const prescribedMedicineIds = (prescriptions: Prescription[], patientId: string) =>
   prescriptions.filter((r) => r.patientId === patientId && isPrescriptionValid(r)).flatMap((r) => r.items.map((i) => i.medicineId));
+
+/**
+ * May this patient buy an Rx-only medicine? "covered" = it is on a valid prescription of theirs,
+ * "pending" = it is on a copy they uploaded that an admin has not checked yet, "none" = neither.
+ */
+export function rxAccess(prescriptions: Prescription[], patientId: string, medicineId: string): "covered" | "pending" | "none" {
+  if (prescribedMedicineIds(prescriptions, patientId).includes(medicineId)) return "covered";
+  const waiting = prescriptions.some((r) => r.patientId === patientId && prescriptionState(r) === "pending" && r.items.some((i) => i.medicineId === medicineId));
+  return waiting ? "pending" : "none";
+}
+
+/** Where a patient uploads a prescription, with these medicines already filled in. */
+export const uploadRxHref = (medicineIds: string[]) => `/patient/prescriptions?upload=1&medicines=${medicineIds.join(",")}`;
+
+/** The next fulfilment step of an order. Delivered and cancelled orders have none. */
+export const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
+  placed: "confirmed",
+  "pre-order": "confirmed",
+  confirmed: "packed",
+  packed: "delivered",
+};
+
+export const isPaid = (o: Pick<Order, "payment">) => o.payment?.status === "paid";
+
+/** The patient still has to pay this order. Nobody can move it forward until then. */
+export const needsPayment = (o: Pick<Order, "payment" | "status">) => Boolean(NEXT_STATUS[o.status]) && !isPaid(o);
+
+/** Does this amount pay the order in full? The tolerance absorbs floating-point sums of prices. */
+export const coversTotal = (amount: number, total: number) => Math.abs(amount - total) < 0.005;
 
 /**
  * Where a refill subscription stands:

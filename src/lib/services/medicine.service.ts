@@ -2,6 +2,7 @@ import { db, nextId, save } from "@/lib/data";
 import { isMedicineLive, today } from "@/lib/rules";
 import type { MedicineReviewInput } from "@/lib/medicine-input";
 import type { Medicine, User } from "@/lib/types";
+import { readUpload, removeUpload, writeUpload } from "@/lib/uploads";
 
 /**
  * Public view of the catalogue: only medicines a verified doctor approved ("live").
@@ -52,7 +53,7 @@ export function sameIngredientBrands(medicine: Medicine): Medicine[] {
 }
 
 /** What the admin supplies. The doctor adds the clinical data during review. */
-export type MedicineInput = Omit<Medicine, "id" | "slug" | "ingredients" | "description" | "uses" | "cautions" | "sideEffects" | "review"> & { ingredients?: string[] };
+export type MedicineInput = Omit<Medicine, "id" | "slug" | "ingredients" | "description" | "uses" | "cautions" | "sideEffects" | "review" | "image"> & { ingredients?: string[] };
 
 const slugify = (m: Pick<Medicine, "brand" | "strength">) =>
   `${m.brand}-${m.strength}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
@@ -103,7 +104,7 @@ export function submitMedicine(pharmacist: User, input: MedicineInput): ReviewRe
   if (listSubmittedBy(pharmacist.id).filter((m) => m.review?.status === "pending").length >= MAX_OPEN_SUBMISSIONS) {
     return { ok: false, error: `You already have ${MAX_OPEN_SUBMISSIONS} medicines waiting for review. Wait for a doctor to decide.`, status: 429 };
   }
-  return { ok: true, value: addMedicine(input, pharmacist.id) };
+  return { ok: true, value: addMedicine({ submittedQuantity: 0, ...input }, pharmacist.id) };
 }
 
 /** A pharmacist fixes their own rejected proposal and sends it to a doctor again. */
@@ -144,10 +145,29 @@ export function updateMedicine(id: string, input: MedicineInput) {
   return m;
 }
 
-/** Removes the medicine, every pharmacy listing of it and the interactions its doctor added. */
+/** Upload id of a medicine's picture. The prefix keeps it apart from prescription and report files. */
+const imageFile = (id: string) => `medicine-${id}`;
+
+export const readMedicineImage = async (m: Medicine) => (m.image ? readUpload(imageFile(m.id)) : null);
+
+/** Stores a new picture, or removes the current one (null). Returns false when the file cannot be stored. */
+export function setMedicineImage(m: Medicine, image: { type: string; bytes: Buffer } | null): boolean {
+  if (image) {
+    if (!writeUpload(imageFile(m.id), image.bytes)) return false;
+    m.image = { type: image.type, version: Date.now().toString(36) };
+  } else if (m.image) {
+    removeUpload(imageFile(m.id));
+    delete m.image;
+  }
+  save();
+  return true;
+}
+
+/** Removes the medicine, its picture, every pharmacy listing of it and the interactions its doctor added. */
 export function deleteMedicine(id: string) {
   const i = db.medicines.findIndex((m) => m.id === id);
   if (i < 0) return false;
+  if (db.medicines[i].image) removeUpload(imageFile(id));
   db.medicines.splice(i, 1);
   db.stock = db.stock.filter((s) => s.medicineId !== id);
   db.refills = db.refills.filter((r) => r.medicineId !== id);
@@ -161,6 +181,7 @@ export type ReviewResult = { ok: true; value: Medicine } | { ok: false; error: s
 /**
  * A verified doctor decides on a pending medicine.
  * Approve: the doctor's description, uses, cautions, side effects and interactions are saved and the medicine goes live.
+ * One a pharmacist proposed also joins their pharmacy's inventory.
  * Reject: the admin sees the reason and can fix the details and send it again.
  */
 export function reviewMedicine(id: string, doctor: User, input: MedicineReviewInput): ReviewResult {
@@ -177,6 +198,12 @@ export function reviewMedicine(id: string, doctor: User, input: MedicineReviewIn
     m.cautions = input.cautions;
     m.sideEffects = input.sideEffects;
     m.review = { status: "approved", reviewedBy: doctor.id, reviewedAt: today(), note: input.note || undefined };
+
+    const pharmacyId = db.users.find((u) => u.id === m.submittedBy)?.pharmacyId;
+    if (pharmacyId && m.submittedQuantity !== undefined && !db.stock.some((s) => s.pharmacyId === pharmacyId && s.medicineId === m.id)) {
+      db.stock.push({ pharmacyId, medicineId: m.id, quantity: m.submittedQuantity, price: m.price });
+    }
+    delete m.submittedQuantity;
 
     // Replace the pairs this medicine's earlier review added, then add the doctor's.
     db.interactions = db.interactions.filter((x) => x.source !== m.id);

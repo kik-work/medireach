@@ -82,7 +82,7 @@ export function signup(input: SignupInput): AuthResult {
 }
 
 /** True when `password` is this user's current password. */
-function passwordMatches(userId: string, password: string): boolean {
+export function passwordMatches(userId: string, password: string): boolean {
   const account = db.accounts.find((a) => a.userId === userId);
   return Boolean(account && password && verifyPassword(password, account.passwordHash));
 }

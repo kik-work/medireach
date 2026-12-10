@@ -66,7 +66,7 @@ flowchart LR
 
 ### UC7 / UC9 - Book and hold a consultation (FR-V1–V5)
 
-- **Actors:** patient, doctor. 1. Patient describes symptoms; the finder suggests specialties and doctors. 2. Patient books a slot. 3. Doctor approves, reschedules or declines. 4. Both chat (or run the demo call); the patient attaches test reports. 5. Doctor issues a prescription from the consultation.
+- **Actors:** patient, doctor. 1. Patient describes symptoms; the finder suggests specialties and doctors. 2. Patient books a slot. 3. Doctor approves, reschedules or declines. 4. Both chat (or run the demo call). 5. The doctor assigns tests; the patient uploads the reports. 6. The doctor views or downloads each report and marks it checked, or asks for a new copy. 7. Doctor issues a prescription from the consultation; the patient sees it there and under My prescriptions.
 
 ### UC8 - Issue a digital prescription (FR-R1)
 

@@ -12,7 +12,8 @@ import { PageHeader } from "@/components/shared/page-header";
 import { RxBadge } from "@/components/shared/status-badge";
 import { MedicineThumb } from "@/components/medicine/medicine-thumb";
 import { useDashboardData } from "@/components/dashboard/data-provider";
-import { Callout, confirmAction, EmptyState, Notice, SectionHeader, selectClass, useFeedback } from "@/components/dashboard/shared";
+import { useDecision } from "@/components/dashboard/decision-dialog";
+import { Callout, confirmAction, EmptyState, Notice, SectionHeader, selectClass } from "@/components/dashboard/shared";
 import { formatBDT } from "@/lib/constants";
 import type { Interaction, Medicine } from "@/lib/types";
 
@@ -20,8 +21,9 @@ type Row = { ingredient: string; with: string; severity: Interaction["severity"]
 
 const lines = (a: string[]) => a.join("\n");
 
-function ReviewForm({ medicine, onDone }: { medicine: Medicine; onDone: (text: string) => void }) {
+function ReviewForm({ medicine, onDone }: { medicine: Medicine; onDone: () => void }) {
   const { medicines, run } = useDashboardData();
+  const report = useDecision();
   const [description, setDescription] = useState(medicine.description);
   const [uses, setUses] = useState(lines(medicine.uses));
   const [cautions, setCautions] = useState(lines(medicine.cautions));
@@ -37,13 +39,17 @@ function ReviewForm({ medicine, onDone }: { medicine: Medicine; onDone: (text: s
   const blank = (): Row => ({ ingredient: medicine.ingredients[0], with: "", severity: "moderate", message: "" });
 
   async function decide(decision: "approve" | "reject") {
-    if (decision === "reject" && !confirmAction(`Reject ${medicine.brand} ${medicine.strength}? The admin sees your note and can send it again.`)) return;
+    const name = `${medicine.brand} ${medicine.strength}`;
+    if (decision === "reject" && !confirmAction(`Reject ${name}? The admin sees your note and can send it again.`)) return;
     setError(null);
     setBusy(true);
-    const r = await run("POST", `/api/medicines/${medicine.id}/review`, { decision, note, description, uses, cautions, sideEffects, interactions: rows });
+    const r = await report(run("POST", `/api/medicines/${medicine.id}/review`, { decision, note, description, uses, cautions, sideEffects, interactions: rows }), {
+      loading: `${decision === "approve" ? "Approving" : "Rejecting"} ${name}…`,
+      success: decision === "approve" ? `${name} approved. It is live now.` : `${name} rejected.`,
+    });
     setBusy(false);
     if (!r.ok) return setError(r.error);
-    onDone(decision === "approve" ? `${medicine.brand} ${medicine.strength} approved. It is live now.` : `${medicine.brand} ${medicine.strength} rejected.`);
+    onDone();
   }
 
   return (
@@ -94,7 +100,6 @@ function ReviewForm({ medicine, onDone }: { medicine: Medicine; onDone: (text: s
 /** Doctor queue: medicines the admin added that wait for a verified doctor. */
 export function DoctorMedicineReviews() {
   const d = useDashboardData();
-  const { show, node } = useFeedback();
   const [open, setOpen] = useState<string | null>(null);
   const verified = d.me.status === "verified";
   const mine = d.medicines.filter((m) => m.review?.reviewedBy === d.me.id);
@@ -109,7 +114,6 @@ export function DoctorMedicineReviews() {
         {!verified && (
           <Callout tone="warn" icon={Clock}>Only a verified doctor can review medicines. Your registration is waiting for admin review.</Callout>
         )}
-        {node}
         <section className="space-y-3">
           <SectionHeader title="Waiting for review" icon={ClipboardCheck} count={d.pendingMedicines.length} />
           {d.pendingMedicines.length === 0 && <EmptyState icon={BadgeCheck}>No medicine is waiting for review.</EmptyState>}
@@ -132,7 +136,7 @@ export function DoctorMedicineReviews() {
                   {m.manufacturer} · {m.category} · reference {formatBDT(m.price)} · ingredients: {m.ingredients.join(", ")}
                 </p>
                 {m.review?.note && <p className="text-sm text-muted-foreground">Admin note: {m.review.note}</p>}
-                {open === m.id && <ReviewForm key={m.id} medicine={m} onDone={(text) => { setOpen(null); show("ok", text); }} />}
+                {open === m.id && <ReviewForm key={m.id} medicine={m} onDone={() => setOpen(null)} />}
               </CardContent>
             </Card>
           ))}

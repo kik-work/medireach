@@ -26,6 +26,8 @@ describe("prescription rules", () => {
     expect(prescriptionState(rx({ uploaded: true, review: { status: "rejected" } }))).toBe("rejected");
     expect(isPrescriptionValid(rx({ uploaded: true, review: { status: "pending" } }))).toBe(false);
     expect(isPrescriptionValid(rx({ uploaded: true, review: { status: "approved" } }))).toBe(true);
+    expect(prescriptionState(rx({ uploaded: true, review: { status: "suspended" } }))).toBe("suspended");
+    expect(isPrescriptionValid(rx({ uploaded: true, review: { status: "suspended" } }))).toBe(false);
   });
 
   it("prescribed medicines come from the patient's valid prescriptions only", () => {

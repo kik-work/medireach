@@ -122,7 +122,7 @@ export interface RefillRun {
 
 /**
  * Places the orders of due refills that have auto-order switched on and accepted by their pharmacy
- * (cash on delivery). Each order then goes through the pharmacy's normal queue: it confirms, packs and delivers.
+ * (unpaid: the patient pays from My orders). Each order then goes through the pharmacy's normal queue: it confirms, packs and delivers.
  * Each refill is tried at most once a day: a failure (for example, the prescription for an
  * Rx medicine expired) is saved in `lastError` and shown to the patient, and tried again the
  * next day. Suspended patients are skipped.

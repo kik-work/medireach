@@ -15,8 +15,8 @@ export function MedicineCard({ medicine: m }: { medicine: Medicine }) {
       <article className="relative flex h-full flex-col overflow-hidden rounded-2xl border bg-card transition duration-300 group-hover:-translate-y-1 group-hover:border-primary/40 group-hover:shadow-xl group-hover:shadow-primary/5">
         <div className="relative aspect-[16/9] overflow-hidden bg-muted">
           <Photo src={medicineImage(m)} alt="" sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
-            className="transition duration-500 group-hover:scale-105" />
-          <span className="absolute right-2 bottom-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white">Sample photo</span>
+            unoptimized={Boolean(m.image)} className={cn("transition duration-500 group-hover:scale-105", m.image && "object-contain")} />
+          {!m.image && <span className="absolute right-2 bottom-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white">Sample photo</span>}
         </div>
         <span className={cn("absolute inset-x-0 top-0 z-10 h-1", m.rare ? "bg-violet-500" : "bg-primary/60")} />
 

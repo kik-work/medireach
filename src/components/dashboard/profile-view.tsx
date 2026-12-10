@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import {
-  BadgeCheck, CalendarCheck, Eye, EyeOff, FileText, Fingerprint, IdCard, KeyRound, LockKeyhole, Mail, MapPin, Package, Pencil, Phone, Pill, Repeat, ShieldCheck, Store, UserRound,
+  BadgeCheck, CalendarCheck, Database, Eye, EyeOff, FileText, Fingerprint, IdCard, KeyRound, LockKeyhole, Mail, MapPin, Package, Pencil, Phone, Pill, Repeat, ShieldCheck, Store, Trash2, UserRound,
 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -314,7 +314,7 @@ function PharmacyCard() {
 /** Admin: what this account can do, with links. */
 function AdminAccess() {
   const links = [
-    { href: "/admin/verifications", label: "Verifications" },
+    { href: "/admin/doctors", label: "Doctors" },
     { href: "/admin/pharmacies", label: "Pharmacies" },
     { href: "/admin/medicines", label: "Medicine database" },
     { href: "/admin/orders", label: "Orders" },
@@ -327,6 +327,96 @@ function AdminAccess() {
         <div className="flex flex-wrap gap-2">
           {links.map((l) => <Link key={l.href} href={l.href} className={buttonVariants({ size: "sm", variant: "outline" })}>{l.label}</Link>)}
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+interface StorageUsage {
+  mode: "file" | "mongo" | "readonly";
+  usedBytes: number | null;
+  limitBytes: number;
+}
+
+const toMB = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
+
+/** Admin: how full MongoDB is, and a button that deletes everything users added. */
+function DatabaseCard() {
+  const { run } = useDashboardData();
+  const { show, node } = useFeedback();
+  const [usage, setUsage] = useState<StorageUsage | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const loadUsage = useCallback(async () => {
+    const r = await api<StorageUsage>("GET", "/api/database");
+    if (r.ok) setUsage(r.data);
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount
+    void loadUsage();
+  }, [loadUsage]);
+
+  function close() {
+    setPassword("");
+    setError(null);
+    setConfirming(false);
+  }
+
+  async function clear(e: React.FormEvent) {
+    e.preventDefault();
+    if (!password) return setError("Enter your password.");
+    setBusy(true);
+    const r = await run("DELETE", "/api/database", { currentPassword: password });
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    close();
+    show("ok", "Database cleared. MediReach is back to its sample data.");
+    void loadUsage();
+  }
+
+  const percent = usage?.usedBytes == null ? null : Math.min(100, (usage.usedBytes / usage.limitBytes) * 100);
+  const nearlyFull = percent !== null && percent >= 80;
+
+  return (
+    <Card className="h-fit">
+      <CardHeader><CardTitle className="flex items-center gap-2"><Database className="size-4 text-primary" /> Database</CardTitle></CardHeader>
+      <CardContent className="space-y-4">
+        {node}
+        {usage && percent !== null && (
+          <div className="space-y-1.5">
+            <div className="flex justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">MongoDB storage</span>
+              <span className="font-medium tabular-nums">{toMB(usage.usedBytes ?? 0)} of {toMB(usage.limitBytes)} MB</span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="MongoDB storage used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
+              <div className={cn("h-full rounded-full", nearlyFull ? "bg-destructive" : "bg-primary")} style={{ width: `${percent}%` }} />
+            </div>
+            {nearlyFull && <p className="text-xs text-destructive">Almost full. Clear the database before saving stops working.</p>}
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">
+          Deletes every sign-up, order, prescription, appointment and uploaded file, and returns MediReach to its sample data. Your admin login stays the same.
+        </p>
+        {confirming ? (
+          <form onSubmit={clear} className="space-y-3" noValidate>
+            <Notice kind="err">This deletes the data of every user and cannot be undone.</Notice>
+            <div className="space-y-1.5">
+              <Label htmlFor="db-password">Your password</Label>
+              <PasswordInput id="db-password" value={password} onChange={setPassword} autoComplete="current-password" />
+            </div>
+            {error && <Notice kind="err">{error}</Notice>}
+            <div className="flex gap-2">
+              <Button type="submit" variant="destructive" className="h-10 flex-1" disabled={busy}>{busy ? "Clearing…" : "Delete all data"}</Button>
+              <Button type="button" variant="outline" className="h-10" onClick={close} disabled={busy}>Cancel</Button>
+            </div>
+          </form>
+        ) : (
+          <Button variant="destructive" className="h-10 w-full" onClick={() => setConfirming(true)}><Trash2 /> Clear database</Button>
+        )}
       </CardContent>
     </Card>
   );
@@ -350,6 +440,7 @@ export function ProfileView() {
         </div>
         <div className="min-w-0 space-y-6 xl:sticky xl:top-24 xl:self-start">
           <PasswordCard />
+          {role === "admin" && <DatabaseCard />}
         </div>
       </div>
     </>

@@ -39,10 +39,14 @@ export interface Medicine {
   uses: string[];
   cautions: string[];
   sideEffects: string[];
+  /** Uploaded picture; `version` changes with every new one. Absent = a sample photo is shown. */
+  image?: { type: string; version: string };
   /** Absent = approved (the starter catalogue). New medicines start as pending. */
   review?: MedicineReview;
   /** Id of the pharmacist who proposed it. Absent = added by an admin. */
   submittedBy?: string;
+  /** Units that pharmacist has: listed in their inventory once a doctor approves the proposal, then dropped. */
+  submittedQuantity?: number;
 }
 
 export interface Pharmacy {
@@ -58,6 +62,8 @@ export interface Pharmacy {
   /** Map position, used for distance-based "nearby" search. Absent = the city centre is used. */
   lat?: number;
   lng?: number;
+  /** The sample listings of addStarterStock were added. */
+  starterStock?: boolean;
 }
 
 export interface StockItem {
@@ -112,11 +118,12 @@ export interface Prescription {
 }
 
 export interface PrescriptionReview {
-  status: ReviewStatus;
-  /** The admin who approved or rejected it. */
+  /** "suspended" = an admin took an earlier approval back. They can approve it again. */
+  status: ReviewStatus | "suspended";
+  /** The admin who made the last decision. */
   reviewedBy?: string;
   reviewedAt?: string;
-  /** Why it was rejected. */
+  /** Why it was rejected or suspended. The patient sees it. */
   note?: string;
 }
 
@@ -128,6 +135,7 @@ export interface OrderLine {
   unitPrice: number;
 }
 
+/** "cod" = nothing is charged at checkout; the patient pays from My orders afterwards. */
 export type PaymentMethod = "cod" | "bkash" | "card";
 
 export type PaymentStatus = "unpaid" | "paid" | "refunded";
@@ -154,7 +162,7 @@ export interface Order {
   createdAt: string;
   /** true when stock was taken from the pharmacy at placement (restored on cancel). */
   reserved?: boolean;
-  /** Absent = cash on delivery, unpaid (orders saved before payments existed). */
+  /** Absent = not paid yet (orders saved before payments existed). */
   payment?: Payment;
   /** Refill subscription that placed this order automatically. */
   refillId?: string;
@@ -174,7 +182,7 @@ export interface Refill {
   /** Date the next refill is due (ISO). */
   nextDate: string;
   active: boolean;
-  /** true = the order is placed automatically on the due date (cash on delivery). Default: the patient confirms each order. */
+  /** true = the order is placed automatically on the due date (the patient pays it afterwards). Default: the patient confirms each order. */
   autoOrder?: boolean;
   /**
    * The pharmacy must accept automatic ordering before any order is placed for the patient.
@@ -235,7 +243,7 @@ export type AppointmentStatus = "requested" | "approved" | "rescheduled" | "decl
 /** What a doctor offers to patients. One per doctor; patients only see verified doctors. */
 export interface DoctorProfile {
   doctorId: string;
-  /** One of SPECIALTIES (src/lib/specialties.ts). */
+  /** One of SPECIALTIES (src/lib/specialties.ts). "" = the doctor has not set up a profile yet (see listDirectory). */
   specialty: string;
   qualifications: string;
   experienceYears: number;
@@ -269,6 +277,8 @@ export interface Appointment {
   previous?: { date: string; time: string };
   /** true while a demo video call is running, so the other side sees "Join". */
   callActive?: boolean;
+  /** Who has been in the video call. Once both have, the consultation took place. */
+  callJoined?: string[];
 }
 
 export interface ChatMessage {
@@ -279,16 +289,35 @@ export interface ChatMessage {
   createdAt: string;
 }
 
-/** A test report the patient attached to an appointment. The file is stored in .data/uploads/<id>. */
+/**
+ * Lifecycle of a test report. The doctor assigns a test ("requested"), the patient uploads its report
+ * ("uploaded"), the doctor reads it ("reviewing") and then marks it "checked", or asks for a better copy
+ * ("reupload"). A report the patient attaches without being asked starts as "uploaded".
+ */
+export type ReportStatus = "requested" | "uploaded" | "reviewing" | "checked" | "reupload";
+
+/** A test report of an appointment. The file is stored in .data/uploads/<id>. */
 export interface MedicalReport {
   id: string;
   appointmentId: string;
   patientId: string;
-  fileName: string;
+  /** Absent = "uploaded" (saved before the lifecycle existed). */
+  status?: ReportStatus;
+  /** The test the doctor assigned, e.g. "CBC". Absent = the patient attached the report on their own. */
+  testName?: string;
+  /** What the doctor wants the patient to know before the test, e.g. "fasting". */
+  instructions?: string;
+  requestedAt?: string;
+  /** The file name and date are absent until the patient uploads the report. */
+  fileName?: string;
   /** MIME type of the stored file. Absent = only the name was saved (sample data). */
   fileType?: string;
+  /** The patient's note with the file. */
   note?: string;
-  uploadedAt: string;
+  uploadedAt?: string;
+  /** The doctor's message with the last status change. */
+  doctorNote?: string;
+  checkedAt?: string;
 }
 
 /** A booked slot. Carries no patient data, so patients can see which times are taken. */

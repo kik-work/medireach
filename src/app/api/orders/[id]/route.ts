@@ -8,7 +8,7 @@ const STATUSES: OrderStatus[] = ["placed", "confirmed", "packed", "delivered", "
 
 /**
  * PATCH /api/orders/:id { status }
- * pharmacist: next fulfilment step or cancel · patient: cancel own early order · admin: cancel.
+ * pharmacist and admin: next fulfilment step (once the order is paid) or cancel · patient: cancel own early, unpaid order.
  */
 export const PATCH = withDb(async function PATCH(req: Request, ctx: RouteContext<"/api/orders/[id]">) {
   const { user, res } = await guard();

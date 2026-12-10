@@ -3,29 +3,41 @@
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import {
-  BadgeCheck, ChevronDown, ChevronRight, FileText, Package, Pencil, Pill, Plus, ShieldCheck, Sparkles, Stethoscope, Store, Trash2, UserRound, Users, Wallet, X,
+  BadgeCheck, Ban, ChevronDown, ChevronRight, FileCheck, FileText, Package, Pencil, Pill, Plus, ShieldCheck, Sparkles, Stethoscope, Store, Trash2, UserRound, Users, Wallet, X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { RxBadge, StatusBadge } from "@/components/shared/status-badge";
+import { MedicineImageField, type ImageChange } from "@/components/medicine/medicine-image-field";
 import { MedicineThumb } from "@/components/medicine/medicine-thumb";
-import { useDashboardData } from "@/components/dashboard/data-provider";
+import { useDashboardData, type DashUser } from "@/components/dashboard/data-provider";
+import { useDecision, type DecisionText } from "@/components/dashboard/decision-dialog";
 import {
-  confirmAction, EmptyState, MeterList, Notice, OrdersTable, panelClass, RecentOrders, RxFileLink, SearchField, SectionHeader, selectClass, TableCard, useFeedback,
+  confirmAction, EmptyState, FilterTabs, MeterList, NextStepButton, Notice, OrdersTable, panelClass, RecentOrders, RX_STATE, RxFileLink, SearchField, SectionHeader, selectClass, TableCard, useFeedback,
 } from "@/components/dashboard/shared";
 import { bannerButton, Welcome, WelcomeChip } from "@/components/dashboard/welcome";
 import { CITIES, formatBDT } from "@/lib/constants";
-import { isMedicineLive } from "@/lib/rules";
+import { isMedicineLive, prescriptionState } from "@/lib/rules";
 import { cn } from "@/lib/utils";
-import type { Medicine, OrderStatus, Pharmacy, VerificationStatus } from "@/lib/types";
+import { approvedUploads, pendingDoctors, pendingPharmacies, pendingUploads, suspendedUploads } from "@/lib/verifications";
+import type { Medicine, OrderStatus, Pharmacy, Prescription, VerificationStatus } from "@/lib/types";
 
 const ORDER_STATUS_ORDER: OrderStatus[] = ["placed", "pre-order", "confirmed", "packed", "delivered", "cancelled"];
+
+/**
+ * Latest request first. Ids count up ("u-12", "ph9", "rx-1006"), so the highest number is the newest.
+ * Sample accounts ("u-doc1") have no number: they come last.
+ */
+function newestFirst<T extends { id: string }>(records: T[]): T[] {
+  const n = (r: T) => Number(/^[a-z]+-?([0-9]+)$/.exec(r.id)?.[1] ?? 0);
+  return [...records].reverse().sort((a, b) => n(b) - n(a));
+}
 
 function Decision({ onDecide }: { onDecide: (s: VerificationStatus) => void }) {
   return (
@@ -43,22 +55,30 @@ function SuspendToggle({ status, onDecide }: { status: VerificationStatus; onDec
   return null;
 }
 
+/** The buttons that fit the current status of an account or pharmacy. */
+function StatusActions({ status, onDecide }: { status: VerificationStatus; onDecide: (s: VerificationStatus) => void }) {
+  if (status === "pending") return <Decision onDecide={onDecide} />;
+  return <div className="flex justify-end"><SuspendToggle status={status} onDecide={onDecide} /></div>;
+}
+
 export function AdminOverview() {
   const d = useDashboardData();
-  const pendingPeople = d.users.filter((u) => u.role !== "patient" && u.status === "pending").length;
-  const pendingPharmacies = d.pharmacies.filter((p) => p.status === "pending").length;
-  const pendingRx = d.prescriptions.filter((r) => r.uploaded && r.review?.status === "pending").length;
-  const pending = pendingPeople + pendingPharmacies + pendingRx;
+  const doctorsToVerify = pendingDoctors(d).length;
+  const pharmaciesToVerify = pendingPharmacies(d).length;
+  const uploadsToReview = pendingUploads(d).length;
+  const pending = doctorsToVerify + pharmaciesToVerify + uploadsToReview;
   const live = d.orders.filter((o) => o.status !== "cancelled");
   const liveMedicines = d.medicines.filter(isMedicineLive);
   const awaiting = d.medicines.filter((m) => m.review?.status === "pending");
 
   const queue = [
-    { label: "Doctors & pharmacists", hint: "Registration check", count: pendingPeople, icon: Stethoscope, href: "/admin/verifications" },
-    { label: "Pharmacy licences", hint: "Licence check", count: pendingPharmacies, icon: Store, href: "/admin/verifications" },
-    { label: "Uploaded prescriptions", hint: "Compare the file with the medicines", count: pendingRx, icon: FileText, href: "/admin/verifications" },
+    { label: "Doctors", hint: "BMDC registration check", count: doctorsToVerify, icon: Stethoscope, href: "/admin/doctors" },
+    { label: "Pharmacies", hint: "Licence and pharmacist check", count: pharmaciesToVerify, icon: Store, href: "/admin/pharmacies" },
+    { label: "Uploaded prescriptions", hint: "Compare the file with the medicines", count: uploadsToReview, icon: FileText, href: "/admin/prescriptions" },
     { label: "Medicines awaiting a doctor", hint: "Live after a verified doctor approves", count: awaiting.length, icon: Pill, href: "/admin/medicines" },
   ];
+  // The first list with something waiting.
+  const nextReview = queue.find((q) => q.count > 0)?.href ?? "/admin/doctors";
   const byStatus = ORDER_STATUS_ORDER.map((s) => ({ status: s, n: d.orders.filter((o) => o.status === s).length })).filter((r) => r.n > 0);
 
   return (
@@ -73,20 +93,20 @@ export function AdminOverview() {
         }
         actions={
           <>
-            <Link href="/admin/verifications" className={bannerButton.solid}><ShieldCheck /> Review queue</Link>
+            <Link href={nextReview} className={bannerButton.solid}><ShieldCheck /> Review queue</Link>
             <Link href="/admin/medicines" className={bannerButton.ghost}><Pill /> Medicine database</Link>
           </>
         }
       />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Pending verifications" value={pending} icon={BadgeCheck} tone="amber" href="/admin/verifications" hint={pending ? "Waiting for you" : "All reviewed"} />
+        <StatCard label="Pending verifications" value={pending} icon={BadgeCheck} tone="amber" href={nextReview} hint={pending ? "Waiting for you" : "All reviewed"} />
         <StatCard label="Live medicines" value={liveMedicines.length} icon={Pill} href="/admin/medicines" hint={awaiting.length ? `${awaiting.length} awaiting doctor review` : `${liveMedicines.filter((m) => m.rare).length} rare`} />
         <StatCard label="Orders" value={d.orders.length} icon={Package} tone="sky" href="/admin/orders" hint={`${d.orders.length - live.length} cancelled`} />
         <StatCard label="Order value" value={formatBDT(live.reduce((s, o) => s + o.total, 0))} icon={Wallet} tone="emerald" hint="excludes cancelled" />
         <StatCard label="Verified pharmacies" value={d.pharmacies.filter((p) => p.status === "verified").length} icon={Store} tone="violet" href="/admin/pharmacies" hint={`${d.pharmacies.length} registered`} />
-        <StatCard label="Verified doctors" value={d.users.filter((u) => u.role === "doctor" && u.status === "verified").length} icon={Stethoscope} tone="sky" hint={`${d.users.filter((u) => u.role === "doctor").length} registered`} />
-        <StatCard label="Patients" value={d.users.filter((u) => u.role === "patient").length} icon={Users} tone="rose" />
+        <StatCard label="Verified doctors" value={d.users.filter((u) => u.role === "doctor" && u.status === "verified").length} icon={Stethoscope} tone="sky" href="/admin/doctors" hint={`${d.users.filter((u) => u.role === "doctor").length} registered`} />
+        <StatCard label="Patients" value={d.users.filter((u) => u.role === "patient").length} icon={Users} tone="rose" href="/admin/patients" />
         <StatCard label="Caution rules" value={`${d.interactionCount} pairs`} icon={Sparkles} hint="interaction table" />
       </div>
 
@@ -143,28 +163,69 @@ export function AdminOverview() {
   );
 }
 
-/** Patient-uploaded prescriptions. They unlock Rx medicines only after an admin compares the file with the listed medicines. */
-function UploadedPrescriptions() {
-  const d = useDashboardData();
-  const { done, node } = useFeedback();
-  const pending = d.prescriptions.filter((r) => r.uploaded && r.review?.status === "pending");
-  const name = (id: string) => d.users.find((u) => u.id === id)?.name ?? "Unknown patient";
-  const medicine = (id: string) => d.medicines.find((m) => m.id === id);
+type RxDecision = "approve" | "reject" | "suspend" | "reinstate";
 
-  function decide(id: string, decision: "approve" | "reject") {
+/** Per button: what the server is told, what the pop-up says, and the reason to ask for (the patient sees it). */
+const RX_DECISION: Record<RxDecision, { send: "approve" | "reject" | "suspend"; loading: string; success: string; ask?: string }> = {
+  approve: { send: "approve", loading: "Approving", success: "approved" },
+  reject: { send: "reject", loading: "Rejecting", success: "rejected", ask: "Reason for the patient (for example: unreadable photo, no doctor signature):" },
+  suspend: { send: "suspend", loading: "Suspending", success: "suspended", ask: "Reason for the patient (for example: the doctor withdrew it, approved by mistake):" },
+  reinstate: { send: "approve", loading: "Reinstating", success: "approved again" },
+};
+
+/** Sends a decision on an uploaded prescription and reports the result in the pop-up. */
+function useRxReview() {
+  const { run } = useDashboardData();
+  const report = useDecision();
+  return (id: string, decision: RxDecision) => {
+    const { send, loading, success, ask } = RX_DECISION[decision];
     let note = "";
-    if (decision === "reject") {
-      note = window.prompt("Reason for the patient (for example: unreadable photo, no doctor signature):")?.trim() ?? "";
+    if (ask) {
+      note = window.prompt(ask)?.trim() ?? "";
       if (!note) return;
     }
-    void done(d.run("POST", `/api/prescriptions/${id}/review`, { decision, note }), `${id} ${decision === "approve" ? "approved" : "rejected"}.`);
-  }
+    void report(run("POST", `/api/prescriptions/${id}/review`, { decision: send, note }), { loading: `${loading} ${id}…`, success: `${id} ${success}.` });
+  };
+}
+
+/** The cells every prescription table of the admin starts with: id, patient, medicines and file. */
+function RxCells({ rx }: { rx: Prescription }) {
+  const d = useDashboardData();
+  return (
+    <>
+      <TableCell data-primary className="font-medium">{rx.id}<div className="text-xs font-normal text-muted-foreground">{rx.doctorName || "Doctor not given"} · {rx.issuedAt}</div></TableCell>
+      <TableCell data-label="Patient">{d.users.find((u) => u.id === rx.patientId)?.name ?? "Unknown patient"}</TableCell>
+      <TableCell data-label="Medicines" className="text-xs">
+        <div className="space-y-1.5 md:max-w-60 md:whitespace-normal">
+          {rx.items.map((i) => {
+            const m = d.medicines.find((x) => x.id === i.medicineId);
+            return (
+              <div key={i.medicineId} className="flex items-center gap-2 max-md:justify-end">
+                <MedicineThumb medicine={m} className="size-7 rounded-md" px={28} />
+                <span>{m ? `${m.brand} ${m.strength}` : "Removed medicine"}{m?.rx ? " (Rx)" : ""} · {i.dose}</span>
+              </div>
+            );
+          })}
+        </div>
+      </TableCell>
+      <TableCell data-label="File" className="text-xs">
+        {/* A long file name must not push the buttons out of the table. */}
+        <div className="max-w-32 max-md:ml-auto max-md:max-w-48">{rx.fileType ? <RxFileLink rx={rx} /> : <span className="text-muted-foreground">No file stored</span>}</div>
+      </TableCell>
+    </>
+  );
+}
+
+/** Patient-uploaded prescriptions. They unlock Rx medicines only after an admin compares the file with the listed medicines. */
+export function AdminPrescriptions() {
+  const d = useDashboardData();
+  const decide = useRxReview();
+  const pending = newestFirst(pendingUploads(d));
 
   return (
-    <section>
-      <SectionHeader title="Uploaded prescriptions" icon={FileText} count={pending.length} />
-      <div className="space-y-3">
-        {node}
+    <>
+      <PageHeader title="Uploaded prescriptions" description="Compare the file with the medicines listed. Rx-only medicines unlock for the patient once you approve." />
+      <div className="space-y-4">
         {pending.length === 0 ? (
           <EmptyState icon={FileText}>No uploaded prescription is waiting for review.</EmptyState>
         ) : (
@@ -176,22 +237,7 @@ function UploadedPrescriptions() {
                 <TableBody>
                   {pending.map((rx) => (
                     <TableRow key={rx.id}>
-                      <TableCell data-primary className="font-medium">{rx.id}<div className="text-xs font-normal text-muted-foreground">{rx.doctorName || "Doctor not given"} · {rx.issuedAt}</div></TableCell>
-                      <TableCell data-label="Patient">{name(rx.patientId)}</TableCell>
-                      <TableCell data-label="Medicines" className="text-xs">
-                        <div className="space-y-1.5">
-                          {rx.items.map((i) => {
-                            const m = medicine(i.medicineId);
-                            return (
-                              <div key={i.medicineId} className="flex items-center gap-2 max-md:justify-end">
-                                <MedicineThumb medicine={m} className="size-7 rounded-md" px={28} />
-                                <span>{m ? `${m.brand} ${m.strength}` : "Removed medicine"}{m?.rx ? " (Rx)" : ""} · {i.dose}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </TableCell>
-                      <TableCell data-label="File" className="text-xs">{rx.fileType ? <RxFileLink rx={rx} /> : <span className="text-muted-foreground">No file stored</span>}</TableCell>
+                      <RxCells rx={rx} />
                       <TableCell>
                         <div className="flex justify-end gap-2">
                           <Button size="sm" disabled={!rx.fileType} onClick={() => decide(rx.id, "approve")}>Approve</Button>
@@ -205,106 +251,163 @@ function UploadedPrescriptions() {
           </TableCard>
         )}
       </div>
-    </section>
+    </>
   );
 }
 
-export function AdminVerifications() {
+/** Uploaded prescriptions the admin approved. Suspending one locks its Rx medicines again until it is reinstated. */
+export function AdminApprovedPrescriptions() {
   const d = useDashboardData();
-  const { done, node } = useFeedback();
-  const people = d.users.filter((u) => u.role !== "patient");
-  const patients = d.users.filter((u) => u.role === "patient");
-  const pharmacies = d.pharmacies.filter((p) => p.status !== "verified");
-
-  const setUser = (id: string, status: VerificationStatus, name: string) =>
-    done(d.run("PATCH", `/api/users/${id}`, { status }), `${name} is now ${status}.`);
-  const setPharmacy = (p: Pharmacy, status: VerificationStatus) =>
-    done(d.run("PATCH", `/api/pharmacies/${p.id}`, { status }), `${p.name} is now ${status}.`);
+  const decide = useRxReview();
+  const [tab, setTab] = useState<"approved" | "suspended">("approved");
+  const approved = newestFirst(approvedUploads(d));
+  const suspended = newestFirst(suspendedUploads(d));
+  const rows = tab === "approved" ? approved : suspended;
 
   return (
     <>
-      <PageHeader title="Verifications" description="In production these map to BMDC, Pharmacy Council and DGDA checks. Only approved doctors can issue prescriptions and only approved pharmacies can sell." />
-      <div className="space-y-8">
-        {node}
-        <section>
-          <SectionHeader title="Doctors & pharmacists" icon={Stethoscope} count={people.length} />
+      <PageHeader title="Approved prescriptions" description="Every uploaded prescription you approved. Suspend one to stop the patient buying its Rx-only medicines." />
+      <div className="space-y-4">
+        <FilterTabs
+          label="Prescriptions to show"
+          value={tab}
+          onChange={setTab}
+          items={[{ key: "approved", label: "Approved", count: approved.length }, { key: "suspended", label: "Suspended", count: suspended.length }]}
+        />
+        {rows.length === 0 ? (
+          <EmptyState icon={tab === "approved" ? FileCheck : Ban}>{tab === "approved" ? "No uploaded prescription is approved yet." : "No prescription is suspended."}</EmptyState>
+        ) : (
           <TableCard>
-              <Table className="table-stack">
-                <TableHeader>
-                  <TableRow><TableHead>Name</TableHead><TableHead>Role</TableHead><TableHead>Reg. no.</TableHead><TableHead>Pharmacy</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {people.map((u) => (
-                    <TableRow key={u.id}>
-                      <TableCell data-primary className="font-medium">{u.name}<div className="text-xs font-normal text-muted-foreground">{u.identifier}</div></TableCell>
-                      <TableCell data-label="Role" className="capitalize">{u.role}</TableCell>
-                      <TableCell data-label="Reg. no.">{u.registrationNo ?? "-"}</TableCell>
-                      <TableCell data-label="Pharmacy">{u.pharmacyId ? d.pharmacies.find((p) => p.id === u.pharmacyId)?.name : "-"}</TableCell>
-                      <TableCell data-label="Status"><StatusBadge status={u.status} /></TableCell>
+            <Table className="table-stack">
+              <TableHeader>
+                <TableRow><TableHead>Prescription</TableHead><TableHead>Patient</TableHead><TableHead>Medicines listed</TableHead><TableHead>File</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((rx) => {
+                  const state = RX_STATE[prescriptionState(rx)];
+                  return (
+                    <TableRow key={rx.id}>
+                      <RxCells rx={rx} />
+                      <TableCell data-label="Status">
+                        <div className="whitespace-normal max-md:text-right md:w-36">
+                          <Badge variant={state.variant}>{state.label}</Badge>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {tab === "approved" ? `Approved ${rx.review?.reviewedAt ?? "-"} · until ${rx.validUntil}` : `Since ${rx.review?.reviewedAt ?? "-"} · ${rx.review?.note ?? "No reason given"}`}
+                          </p>
+                        </div>
+                      </TableCell>
                       <TableCell>
-                        {u.status === "pending"
-                          ? <Decision onDecide={(s) => setUser(u.id, s, u.name)} />
-                          : <div className="flex justify-end"><SuspendToggle status={u.status} onDecide={(s) => setUser(u.id, s, u.name)} /></div>}
+                        <div className="flex justify-end">
+                          {tab === "approved"
+                            ? <Button size="sm" variant="destructive" onClick={() => decide(rx.id, "suspend")}>Suspend</Button>
+                            : <Button size="sm" variant="outline" onClick={() => decide(rx.id, "reinstate")}>Reinstate</Button>}
+                        </div>
                       </TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  );
+                })}
+              </TableBody>
+            </Table>
           </TableCard>
-        </section>
+        )}
+      </div>
+    </>
+  );
+}
 
-        <section>
-          <SectionHeader title="Pharmacy licences" icon={Store} count={pharmacies.length} />
-          {pharmacies.length === 0 ? (
-            <EmptyState icon={Store}>No pharmacy is waiting for review.</EmptyState>
-          ) : (
-            <TableCard>
-                <Table className="table-stack">
-                  <TableHeader>
-                    <TableRow><TableHead>Pharmacy</TableHead><TableHead>Licence</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {pharmacies.map((p) => (
-                      <TableRow key={p.id}>
-                        <TableCell data-primary className="font-medium">{p.name}<div className="text-xs font-normal text-muted-foreground">{p.area ? `${p.area}, ` : ""}{p.city}</div></TableCell>
-                        <TableCell data-label="Licence">{p.licenseNo}</TableCell>
-                        <TableCell data-label="Status"><StatusBadge status={p.status} /></TableCell>
-                        <TableCell>
-                          {p.status === "pending"
-                            ? <Decision onDecide={(s) => setPharmacy(p, s)} />
-                            : <div className="flex justify-end"><SuspendToggle status={p.status} onDecide={(s) => setPharmacy(p, s)} /></div>}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-            </TableCard>
-          )}
-        </section>
+/** What the pop-up says while an account or pharmacy changes status, and after. */
+function statusText(name: string, from: VerificationStatus, to: VerificationStatus): DecisionText {
+  const verb = to === "rejected" ? "Rejecting" : to === "suspended" ? "Suspending" : from === "suspended" ? "Reinstating" : "Approving";
+  return { loading: `${verb} ${name}…`, success: `${name} is now ${to}.` };
+}
 
-        <UploadedPrescriptions />
+/** Changes an account or pharmacy status and reports the result in the pop-up. */
+function useStatusChange() {
+  const { run } = useDashboardData();
+  const report = useDecision();
+  return {
+    setUser: (u: DashUser, status: VerificationStatus) => report(run("PATCH", `/api/users/${u.id}`, { status }), statusText(u.name, u.status, status)),
+    setPharmacy: (p: Pharmacy, status: VerificationStatus) => report(run("PATCH", `/api/pharmacies/${p.id}`, { status }), statusText(p.name, p.status, status)),
+  };
+}
 
-        <section>
-          <SectionHeader title="Patients" icon={UserRound} count={patients.length} />
+/** Doctor verification: the ones waiting for a decision first, every doctor behind the second tab. */
+export function AdminDoctors() {
+  const d = useDashboardData();
+  const { setUser } = useStatusChange();
+  const [tab, setTab] = useState<"pending" | "all">("pending");
+  const all = newestFirst(d.users.filter((u) => u.role === "doctor"));
+  const pending = newestFirst(pendingDoctors(d));
+  const rows = tab === "pending" ? pending : all;
+
+  return (
+    <>
+      <PageHeader title="Doctors" description="Check the BMDC registration before you approve. Only approved doctors can take appointments and issue prescriptions." />
+      <div className="space-y-4">
+        <FilterTabs
+          label="Doctors to show"
+          value={tab}
+          onChange={setTab}
+          items={[{ key: "pending", label: "To verify", count: pending.length }, { key: "all", label: "All doctors", count: all.length }]}
+        />
+        {rows.length === 0 ? (
+          <EmptyState icon={BadgeCheck}>{tab === "pending" ? "No doctor is waiting for verification." : "No doctor has registered yet."}</EmptyState>
+        ) : (
           <TableCard>
-              <Table className="table-stack">
-                <TableHeader>
-                  <TableRow><TableHead>Name</TableHead><TableHead>City</TableHead><TableHead>Orders</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {patients.map((u) => (
-                    <TableRow key={u.id}>
-                      <TableCell data-primary className="font-medium">{u.name}<div className="text-xs font-normal text-muted-foreground">{u.identifier}</div></TableCell>
-                      <TableCell data-label="City">{u.city}</TableCell>
-                      <TableCell data-label="Orders" className="tabular-nums">{d.orders.filter((o) => o.patientId === u.id).length}</TableCell>
-                      <TableCell data-label="Status"><StatusBadge status={u.status} /></TableCell>
-                      <TableCell><div className="flex justify-end"><SuspendToggle status={u.status} onDecide={(s) => setUser(u.id, s, u.name)} /></div></TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+            <Table className="table-stack">
+              <TableHeader>
+                <TableRow><TableHead>Doctor</TableHead><TableHead>BMDC no.</TableHead><TableHead>City</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((u) => (
+                  <TableRow key={u.id}>
+                    <TableCell data-primary className="font-medium">{u.name}<div className="text-xs font-normal text-muted-foreground">{u.identifier}</div></TableCell>
+                    <TableCell data-label="BMDC no.">{u.registrationNo ?? "-"}</TableCell>
+                    <TableCell data-label="City">{u.city}</TableCell>
+                    <TableCell data-label="Status"><StatusBadge status={u.status} /></TableCell>
+                    <TableCell><StatusActions status={u.status} onDecide={(s) => setUser(u, s)} /></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           </TableCard>
-        </section>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function AdminPatients() {
+  const d = useDashboardData();
+  const { setUser } = useStatusChange();
+  const patients = newestFirst(d.users.filter((u) => u.role === "patient"));
+
+  return (
+    <>
+      <PageHeader title="Patient accounts" description="Patients need no approval. Suspend an account to block its login." />
+      <div className="space-y-4">
+        {patients.length === 0 ? (
+          <EmptyState icon={UserRound}>No patient has registered yet.</EmptyState>
+        ) : (
+          <TableCard>
+            <Table className="table-stack">
+              <TableHeader>
+                <TableRow><TableHead>Name</TableHead><TableHead>City</TableHead><TableHead>Orders</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
+              </TableHeader>
+              <TableBody>
+                {patients.map((u) => (
+                  <TableRow key={u.id}>
+                    <TableCell data-primary className="font-medium">{u.name}<div className="text-xs font-normal text-muted-foreground">{u.identifier}</div></TableCell>
+                    <TableCell data-label="City">{u.city}</TableCell>
+                    <TableCell data-label="Orders" className="tabular-nums">{d.orders.filter((o) => o.patientId === u.id).length}</TableCell>
+                    <TableCell data-label="Status"><StatusBadge status={u.status} /></TableCell>
+                    <TableCell><StatusActions status={u.status} onDecide={(s) => setUser(u, s)} /></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableCard>
+        )}
       </div>
     </>
   );
@@ -342,22 +445,29 @@ function PharmacyEditForm({ pharmacy, onDone }: { pharmacy: Pharmacy; onDone: ()
 
 export function AdminPharmacies() {
   const d = useDashboardData();
+  const { setUser, setPharmacy } = useStatusChange();
   const { done, node } = useFeedback();
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  // Waiting for a decision first, then newest first.
+  const waiting = new Set(pendingPharmacies(d).map((p) => p.id));
+  const rows = newestFirst(d.pharmacies).sort((a, b) => Number(waiting.has(b.id)) - Number(waiting.has(a.id)));
 
   return (
     <>
-      <PageHeader title="Pharmacies" description="Moderate pharmacies and their listings. Suspended pharmacies are removed from availability and cannot receive orders." />
+      <PageHeader title="Pharmacies" description="Check the licence and the pharmacist before you approve. Only approved pharmacies can sell; suspended ones cannot receive orders." />
       <div className="space-y-4">
         {node}
         <TableCard>
-            <Table className="table-stack">
+            {/* Cells wrap instead of scrolling sideways, so the buttons are never cut off. */}
+            <Table className="table-stack [&_td]:whitespace-normal">
               <TableHeader>
-                <TableRow><TableHead><span className="sr-only">Details</span></TableHead><TableHead>Pharmacy</TableHead><TableHead>City</TableHead><TableHead>Listings</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
+                <TableRow><TableHead><span className="sr-only">Details</span></TableHead><TableHead>Pharmacy</TableHead><TableHead>Pharmacist</TableHead><TableHead>Listings</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow>
               </TableHeader>
               <TableBody>
-                {d.pharmacies.map((p) => {
+                {rows.map((p) => {
+                  const pharmacists = d.users.filter((u) => u.pharmacyId === p.id);
+                  const waitingPharmacist = pharmacists.find((u) => u.status === "pending");
                   const listings = d.stock.filter((s) => s.pharmacyId === p.id);
                   const isOpen = open === p.id;
                   const toggle = () => setOpen(isOpen ? null : p.id);
@@ -369,8 +479,19 @@ export function AdminPharmacies() {
                             {isOpen ? <ChevronDown /> : <ChevronRight />}
                           </Button>
                         </TableCell>
-                        <TableCell data-primary className="font-medium">{p.name}<div className="text-xs font-normal text-muted-foreground">{p.licenseNo}</div></TableCell>
-                        <TableCell data-label="City">{p.city}</TableCell>
+                        <TableCell data-primary className="font-medium">{p.name}<div className="text-xs font-normal text-muted-foreground">{p.licenseNo} · {p.city}</div></TableCell>
+                        <TableCell data-label="Pharmacist">
+                          {pharmacists.length === 0 ? "-" : (
+                            <div className="space-y-2">
+                              {pharmacists.map((u) => (
+                                <div key={u.id}>
+                                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 max-md:justify-end">{u.name} {u.status !== "verified" && <StatusBadge status={u.status} />}</span>
+                                  <span className="block text-xs text-muted-foreground">{u.registrationNo ?? "No registration no."}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </TableCell>
                         <TableCell data-label="Listings" className="tabular-nums">{listings.length}</TableCell>
                         <TableCell data-label="Status"><StatusBadge status={p.status} /></TableCell>
                         <TableCell>
@@ -378,12 +499,15 @@ export function AdminPharmacies() {
                             <Button size="sm" variant="ghost" className="mr-auto md:hidden" aria-expanded={isOpen} onClick={toggle}>
                               {isOpen ? <ChevronDown /> : <ChevronRight />} {isOpen ? "Hide details" : "Details"}
                             </Button>
-                            <Button size="sm" variant="outline" onClick={() => { setOpen(p.id); setEditing(p.id); }}><Pencil /> Edit</Button>
                             {p.status === "pending" ? (
-                              <Decision onDecide={(s) => done(d.run("PATCH", `/api/pharmacies/${p.id}`, { status: s }), `${p.name} is now ${s}.`)} />
+                              <Decision onDecide={(s) => setPharmacy(p, s)} />
                             ) : (
-                              <SuspendToggle status={p.status} onDecide={(s) => done(d.run("PATCH", `/api/pharmacies/${p.id}`, { status: s }), `${p.name} is now ${s}.`)} />
+                              <>
+                                {p.status === "verified" && waitingPharmacist && <Button size="sm" onClick={() => setUser(waitingPharmacist, "verified")}>Approve pharmacist</Button>}
+                                <SuspendToggle status={p.status} onDecide={(s) => setPharmacy(p, s)} />
+                              </>
                             )}
+                            <Button size="icon-sm" variant="outline" aria-label={`Edit ${p.name}`} title="Edit" onClick={() => { setOpen(p.id); setEditing(p.id); }}><Pencil /></Button>
                           </div>
                         </TableCell>
                       </TableRow>
@@ -395,6 +519,20 @@ export function AdminPharmacies() {
                                 <PharmacyEditForm pharmacy={p} onDone={() => setEditing(null)} />
                               ) : (
                                 <p className="text-sm text-muted-foreground">{p.address} · {p.phone || "no phone"}</p>
+                              )}
+                              {pharmacists.length > 0 && (
+                                <div>
+                                  <p className="mb-2 text-sm font-semibold">Pharmacist</p>
+                                  <ul className="space-y-2">
+                                    {pharmacists.map((u) => (
+                                      <li key={u.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                                        <span>{u.name} <span className="text-muted-foreground">· {u.registrationNo ?? "no registration no."} · {u.identifier}</span></span>
+                                        <StatusBadge status={u.status} />
+                                        <StatusActions status={u.status} onDecide={(s) => setUser(u, s)} />
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
                               )}
                               <div>
                                 <p className="mb-2 text-sm font-semibold">Listings ({listings.length})</p>
@@ -435,6 +573,7 @@ export function AdminPharmacies() {
 
 function MedicineForm({ medicine, onDone, onCancel }: { medicine?: Medicine; onDone: (label: string) => void; onCancel?: () => void }) {
   const { run } = useDashboardData();
+  const [image, setImage] = useState<ImageChange>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -448,17 +587,20 @@ function MedicineForm({ medicine, onDone, onCancel }: { medicine?: Medicine; onD
       brand: text("brand"), generic: text("generic"), strength: text("strength"), form: text("form"),
       manufacturer: text("manufacturer"), category: text("category"), price: Number(f.get("price")),
       ingredients: text("ingredients"), rx: f.get("rx") === "on", rare: f.get("rare") === "on",
+      imageData: image,
     });
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setError(null);
     form.reset();
+    setImage(undefined);
     onDone(`${text("brand")} ${text("strength")}`);
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-3" noValidate>
-      <div className="grid gap-3 sm:grid-cols-2">
+    <form onSubmit={onSubmit} className="space-y-4" noValidate>
+      <MedicineImageField medicine={medicine} value={image} onChange={setImage} />
+      <div className="grid gap-3 sm:grid-cols-2 [&_[data-slot=input]]:h-10">
         <div className="space-y-1.5"><Label htmlFor="brand">Brand</Label><Input id="brand" name="brand" defaultValue={medicine?.brand} required /></div>
         <div className="space-y-1.5"><Label htmlFor="generic">Generic</Label><Input id="generic" name="generic" defaultValue={medicine?.generic} required /></div>
         <div className="space-y-1.5"><Label htmlFor="strength">Strength</Label><Input id="strength" name="strength" placeholder="500 mg" defaultValue={medicine?.strength} required /></div>
@@ -482,8 +624,8 @@ function MedicineForm({ medicine, onDone, onCancel }: { medicine?: Medicine; onD
       </div>
       {error && <Notice kind="err">{error}</Notice>}
       <div className="flex gap-2">
-        <Button type="submit" className="flex-1" disabled={busy}>{busy ? "Saving…" : medicine ? "Save changes" : "Add and send for review"}</Button>
-        {onCancel && <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>}
+        <Button type="submit" className="h-10 flex-1" disabled={busy}>{busy ? "Saving…" : medicine ? "Save changes" : "Add and send for review"}</Button>
+        {onCancel && <Button type="button" variant="outline" className="h-10 px-4" onClick={onCancel}>Cancel</Button>}
       </div>
     </form>
   );
@@ -519,24 +661,23 @@ function ReviewBadge({ medicine, reviewer }: { medicine: Medicine; reviewer?: st
 export function AdminMedicines() {
   const d = useDashboardData();
   const { done, show, node } = useFeedback();
+  // `editing` stays set while the panel slides out, so its title does not flip to "Add medicine".
+  const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Medicine | null>(null);
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
-  const shown = d.medicines.filter((m) => !q || `${m.brand} ${m.generic} ${m.category}`.toLowerCase().includes(q));
+  const shown = newestFirst(d.medicines.filter((m) => !q || `${m.brand} ${m.generic} ${m.category}`.toLowerCase().includes(q)));
 
   async function remove(m: Medicine) {
     const listings = d.stock.filter((s) => s.medicineId === m.id).length;
     if (!confirmAction(`Delete ${m.brand} ${m.strength}? It will also be removed from ${listings} pharmacy listing${listings === 1 ? "" : "s"}.`)) return;
-    if (editing?.id === m.id) setEditing(null);
     await done(d.run("DELETE", `/api/medicines/${m.id}`), `${m.brand} deleted.`);
   }
 
-  /** Opens the form with this medicine. Below xl the form sits under the table, so bring it into view. */
-  function edit(m: Medicine) {
+  /** Opens the side panel: with a medicine to edit it, without one to add a new one. */
+  function openForm(m: Medicine | null) {
     setEditing(m);
-    if (window.matchMedia("(max-width: 1279px)").matches) {
-      setTimeout(() => document.getElementById("medicine-form")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-    }
+    setOpen(true);
   }
 
   return (
@@ -544,90 +685,93 @@ export function AdminMedicines() {
       <PageHeader
         title="Medicine database"
         description="Add a medicine with its basic details. It goes live after a verified doctor reviews it and supplies the cautions the AI layer uses."
-        actions={<a href="#medicine-form" className={cn(buttonVariants(), "xl:hidden")}><Plus /> Add medicine</a>}
+        actions={<Button className="h-10 px-4" onClick={() => openForm(null)}><Plus /> Add medicine</Button>}
       />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="min-w-0 space-y-3">
-          {node}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <SearchField value={query} onChange={setQuery} placeholder="Search medicines…" label="Search medicines" />
-            <p className="text-xs text-muted-foreground">{shown.length} of {d.medicines.length} medicines</p>
-          </div>
-          {shown.length === 0 ? (
-            <EmptyState icon={Pill}>No medicine matches “{query}”.</EmptyState>
-          ) : (
-            <TableCard>
-              <Table className="table-stack">
-                <TableHeader>
-                  <TableRow><TableHead>Brand</TableHead><TableHead>Generic</TableHead><TableHead>Category</TableHead><TableHead>Type</TableHead><TableHead>Price</TableHead><TableHead>Doctor review</TableHead><TableHead className="text-right">Actions</TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {shown.map((m) => (
-                    <TableRow key={m.id} className={editing?.id === m.id ? "bg-muted/50" : undefined}>
-                      <TableCell data-primary className="font-medium">
-                        <span className="flex items-center gap-3 text-left">
-                          <MedicineThumb medicine={m} className="size-10" />
-                          {m.brand} {m.strength}
-                        </span>
-                      </TableCell>
-                      <TableCell data-label="Generic">{m.generic}</TableCell>
-                      <TableCell data-label="Category">{m.category}</TableCell>
-                      <TableCell data-label="Type"><span className="inline-flex flex-wrap justify-end gap-1"><RxBadge rx={m.rx} />{m.rare && <Badge variant="outline">Rare</Badge>}</span></TableCell>
-                      <TableCell data-label="Price" className="tabular-nums">{formatBDT(m.price)}</TableCell>
-                      <TableCell data-label="Doctor review" className="whitespace-normal"><ReviewBadge medicine={m} reviewer={d.users.find((u) => u.id === m.review?.reviewedBy)?.name} /></TableCell>
-                      <TableCell>
-                        <div className="flex justify-end gap-2">
-                          <Button size="sm" variant="outline" onClick={() => edit(m)}><Pencil /> Edit</Button>
-                          <Button size="sm" variant="destructive" onClick={() => remove(m)} aria-label={`Delete ${m.brand}`}><Trash2 /></Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableCard>
-          )}
+      <div className="space-y-3">
+        {node}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SearchField value={query} onChange={setQuery} placeholder="Search medicines…" label="Search medicines" />
+          <p className="text-xs text-muted-foreground">{shown.length} of {d.medicines.length} medicines</p>
         </div>
-
-        <Card id="medicine-form" className="h-fit scroll-mt-20 xl:sticky xl:top-24">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-3">
-              {editing && <MedicineThumb medicine={editing} className="size-12 rounded-xl" />}
-              {editing ? `Edit ${editing.brand}` : "Add medicine"}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <MedicineForm
-              key={editing?.id ?? "new"}
-              medicine={editing ?? undefined}
-              onCancel={editing ? () => setEditing(null) : undefined}
-              onDone={(label) => { show("ok", `${label} ${editing ? "updated" : "added"}.`); setEditing(null); }}
-            />
-          </CardContent>
-        </Card>
+        {shown.length === 0 ? (
+          <EmptyState icon={Pill}>No medicine matches “{query}”.</EmptyState>
+        ) : (
+          <TableCard>
+            {/* Cells wrap instead of scrolling sideways, so no column is ever cut off. */}
+            <Table className="table-stack [&_td]:whitespace-normal">
+              <TableHeader>
+                <TableRow><TableHead>Medicine</TableHead><TableHead>Category</TableHead><TableHead>Type</TableHead><TableHead>Price</TableHead><TableHead>Doctor review</TableHead><TableHead className="text-right">Actions</TableHead></TableRow>
+              </TableHeader>
+              <TableBody>
+                {shown.map((m) => (
+                  <TableRow key={m.id} className={open && editing?.id === m.id ? "bg-muted/50" : undefined}>
+                    <TableCell data-primary>
+                      <span className="flex items-center gap-3 text-left">
+                        <MedicineThumb medicine={m} className="size-10" />
+                        <span className="min-w-0">
+                          <span className="block font-medium min-[1100px]:whitespace-nowrap">{m.brand} {m.strength}</span>
+                          <span className="block text-xs text-muted-foreground">{m.generic}</span>
+                        </span>
+                      </span>
+                    </TableCell>
+                    <TableCell data-label="Category">{m.category}</TableCell>
+                    <TableCell data-label="Type"><span className="inline-flex flex-wrap justify-end gap-1 md:justify-start"><RxBadge rx={m.rx} />{m.rare && <Badge variant="outline">Rare</Badge>}</span></TableCell>
+                    <TableCell data-label="Price" className="tabular-nums">{formatBDT(m.price)}</TableCell>
+                    <TableCell data-label="Doctor review"><ReviewBadge medicine={m} reviewer={d.users.find((u) => u.id === m.review?.reviewedBy)?.name} /></TableCell>
+                    <TableCell>
+                      <div className="flex justify-end gap-2">
+                        <Button size="sm" variant="outline" onClick={() => openForm(m)} aria-label={`Edit ${m.brand} ${m.strength}`}><Pencil /> Edit</Button>
+                        <Button size="sm" variant="destructive" onClick={() => remove(m)} aria-label={`Delete ${m.brand} ${m.strength}`}><Trash2 /></Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableCard>
+        )}
       </div>
+
+      {/* A click outside does not close the panel: it would throw away what was typed. */}
+      <Sheet open={open} onOpenChange={setOpen} disablePointerDismissal>
+        <SheetContent className="dashboard-ui">
+          <SheetHeader>
+            <SheetTitle className="flex min-w-0 items-center gap-3">
+              {editing && <MedicineThumb medicine={editing} className="size-10" />}
+              {editing ? `Edit ${editing.brand}` : "Add medicine"}
+            </SheetTitle>
+          </SheetHeader>
+          <SheetBody>
+            <MedicineForm
+              medicine={editing ?? undefined}
+              onCancel={() => setOpen(false)}
+              onDone={(label) => { show("ok", `${label} ${editing ? "updated" : "added"}.`); setOpen(false); }}
+            />
+          </SheetBody>
+        </SheetContent>
+      </Sheet>
     </>
   );
 }
 
 export function AdminOrders() {
   const d = useDashboardData();
-  const { done, node } = useFeedback();
+  const report = useDecision();
   return (
     <>
-      <PageHeader title="Orders" description="All orders across pharmacies. Admin can cancel suspicious orders." />
-      <div className="space-y-4">
-        {node}
-        <OrdersTable
-          orders={d.orders}
-          show={{ patient: true, pharmacy: true }}
-          actions={(o) =>
-            ["delivered", "cancelled"].includes(o.status) ? null : (
-              <Button size="sm" variant="destructive" onClick={() => confirmAction(`Cancel order ${o.id}?`) && done(d.run("PATCH", `/api/orders/${o.id}`, { status: "cancelled" }), `${o.id} cancelled.`)}>Cancel</Button>
-            )
-          }
-        />
-      </div>
+      <PageHeader title="Orders" description="All orders across pharmacies. Once the patient has paid, move the order forward step by step, or cancel it." />
+      <OrdersTable
+        orders={d.orders}
+        show={{ patient: true, pharmacy: true }}
+        actions={(o) =>
+          ["delivered", "cancelled"].includes(o.status) ? null : (
+            <>
+              <NextStepButton order={o} />
+              <Button size="sm" variant="destructive" onClick={() => confirmAction(`Cancel order ${o.id}?`) && report(d.run("PATCH", `/api/orders/${o.id}`, { status: "cancelled" }), { loading: `Cancelling ${o.id}…`, success: `${o.id} cancelled.` })}>Cancel</Button>
+            </>
+          )
+        }
+      />
     </>
   );
 }

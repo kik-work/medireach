@@ -1,4 +1,5 @@
-import { db, nextId, save } from "@/lib/data";
+import { randomUUID } from "node:crypto";
+import { db, save } from "@/lib/data";
 import type { City, Role, User, VerificationStatus } from "@/lib/types";
 
 export const getUser = (id: string) => db.users.find((u) => u.id === id);
@@ -14,7 +15,9 @@ export function setUserStatus(id: string, status: VerificationStatus) {
 }
 
 export function createUser(input: Omit<User, "id">): User {
-  const user: User = { ...input, id: nextId("u-", db.users.map((u) => u.id)) };
+  // Random, not counted up: after the admin clears the database, a counted id would be given out again,
+  // and the old user's session cookie would then open the new user's account.
+  const user: User = { ...input, id: `u-${randomUUID()}` };
   db.users.push(user);
   return user;
 }

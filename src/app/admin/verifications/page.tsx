@@ -1,7 +1,6 @@
-import { AdminVerifications } from "@/components/dashboard/admin-views";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Verifications" };
-
+/** The old combined page, now split by topic. Kept so saved links still work. */
 export default function VerificationsPage() {
-  return <AdminVerifications />;
+  redirect("/admin/doctors");
 }

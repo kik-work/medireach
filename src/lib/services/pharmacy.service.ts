@@ -1,6 +1,8 @@
-import { db, nextId, save } from "@/lib/data";
+import { db, dbMode, nextId, save } from "@/lib/data";
+import { starterMedicineIds } from "@/lib/data/stock";
 import { NEARBY_KM } from "@/lib/constants";
 import { distanceKm, inBangladesh, pharmacyPoint, type Point } from "@/lib/geo";
+import { isMedicineLive } from "@/lib/rules";
 import type { City, Pharmacy, StockItem, User } from "@/lib/types";
 
 export interface Availability {
@@ -107,9 +109,16 @@ export function updatePharmacy(id: string, patch: Partial<PharmacyInput>, locati
   return p;
 }
 
+/**
+ * A pharmacist signs up together with their pharmacy, so approving the pharmacy also approves a pharmacist
+ * who still waits. Reinstating a suspended pharmacy does not, and a rejected or suspended pharmacist stays so.
+ */
 export function setPharmacyStatus(id: string, status: Pharmacy["status"]) {
   const p = getPharmacy(id);
   if (p) {
+    if (status === "verified" && p.status !== "suspended") {
+      for (const u of db.users) if (u.role === "pharmacist" && u.pharmacyId === id && u.status === "pending") u.status = "verified";
+    }
     p.status = status;
     save();
   }
@@ -138,6 +147,23 @@ export function updateStock(pharmacyId: string, medicineId: string, quantity: nu
   save();
 }
 
+/**
+ * Sample listings of common medicines, so a new pharmacy's inventory does not start empty, plus the medicines
+ * its pharmacist proposed (quantity 0, until they enter it). Added once, so a listing the pharmacist removes stays removed.
+ */
+export function addStarterStock(pharmacist: Pick<User, "id" | "pharmacyId">) {
+  const pharmacy = getPharmacy(pharmacist.pharmacyId ?? "");
+  if (!pharmacy || pharmacy.starterStock || dbMode() === "readonly") return;
+  pharmacy.starterStock = true;
+  for (const m of db.medicines.filter(isMedicineLive)) {
+    const i = starterMedicineIds.indexOf(m.id);
+    if (i < 0 && m.submittedBy !== pharmacist.id) continue;
+    if (db.stock.some((s) => s.pharmacyId === pharmacy.id && s.medicineId === m.id)) continue;
+    db.stock.push({ pharmacyId: pharmacy.id, medicineId: m.id, quantity: i < 0 ? 0 : 10 + (i % 4) * 15, price: m.price });
+  }
+  save();
+}
+
 export function removeStock(pharmacyId: string, medicineId: string) {
   const before = db.stock.length;
   db.stock = db.stock.filter((s) => !(s.pharmacyId === pharmacyId && s.medicineId === medicineId));
@@ -155,6 +181,7 @@ export function getStockSummary(medicineId: string) {
   return {
     pharmacies: rows.length,
     cities: cities.size,
+    cityNames: [...cities],
     minPrice: rows.length ? Math.min(...rows.map((r) => r.price)) : null,
   };
 }

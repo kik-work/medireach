@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Minus, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { CheckCircle2, Clock, Minus, Plus, ShieldAlert, Trash2, Upload } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CautionPanel } from "@/components/caution/caution-panel";
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import type { CautionReport, Order, PaymentMethod, Prescription } from "@/lib/types";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import { prescribedMedicineIds } from "@/lib/rules";
+import { rxAccess, uploadRxHref } from "@/lib/rules";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useCart } from "./cart-provider";
 
@@ -31,7 +31,7 @@ export function CartView() {
     });
     return () => { cancelled = true; };
   }, [patientId]);
-  const prescribedIds = patientId ? prescribedMedicineIds(prescriptions, patientId) : [];
+  const access = (medicineId: string) => (patientId ? rxAccess(prescriptions, patientId, medicineId) : "none");
   const { lines, total, setQuantity, remove, clear } = useCart();
   const [report, setReport] = useState<CautionReport | null>(null);
   const [placing, setPlacing] = useState(false);
@@ -56,7 +56,9 @@ export function CartView() {
       .then((j) => setReport(j.data));
   }, [medicineKey]);
 
-  const blocked = lines.filter((l) => l.rx && !prescribedIds.includes(l.medicineId));
+  const blocked = lines.filter((l) => l.rx && access(l.medicineId) !== "covered");
+  // On no prescription at all: the patient has to add them to one.
+  const unlisted = [...new Set(blocked.filter((l) => access(l.medicineId) === "none").map((l) => l.medicineId))];
 
   /** One order per pharmacy, saved on the server. Out-of-stock lines become a pre-order. */
   async function checkout() {
@@ -84,8 +86,8 @@ export function CartView() {
         <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
           <CheckCircle2 className="size-10 text-primary" />
           <h2 className="text-lg font-semibold">Order placed</h2>
-          <p className="text-sm text-muted-foreground">Reference: {placed.join(", ")}. {paidRef.length ? `Paid (simulated), transaction ${paidRef.join(", ")}.` : "Pay on delivery."}{preOrder && " Some items are out of stock, so that order is a pre-order and the pharmacy will confirm when it arrives."}</p>
-          <Link href="/patient/orders" className={buttonVariants()}>Track orders</Link>
+          <p className="text-sm text-muted-foreground">Reference: {placed.join(", ")}. {paidRef.length ? `Paid (simulated), transaction ${paidRef.join(", ")}.` : "Not paid yet: pay it in My orders so the pharmacy can start."}{preOrder && " Some items are out of stock, so that order is a pre-order and the pharmacy will confirm when it arrives."}</p>
+          <Link href="/patient/orders" className={buttonVariants()}>{paidRef.length ? "Track orders" : "Go to payment"}</Link>
         </CardContent>
       </Card>
     );
@@ -115,8 +117,11 @@ export function CartView() {
                   <p className="text-xs text-muted-foreground">{l.pharmacyName} · {formatBDT(l.unitPrice)} each</p>
                   <div className="mt-1 flex items-center gap-2">
                     <RxBadge rx={l.rx} />
-                    {l.rx && !prescribedIds.includes(l.medicineId) && (
-                      <span className="flex items-center gap-1 text-xs text-rose-600"><ShieldAlert className="size-3" /> No valid prescription</span>
+                    {l.rx && access(l.medicineId) === "none" && (
+                      <span className="flex items-center gap-1 text-xs text-rose-600"><ShieldAlert className="size-3" /> Not on a valid prescription</span>
+                    )}
+                    {l.rx && access(l.medicineId) === "pending" && (
+                      <span className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300"><Clock className="size-3" /> Waiting for an admin to check your prescription</span>
                     )}
                   </div>
                 </div>
@@ -145,9 +150,12 @@ export function CartView() {
             <>
               <p className="text-muted-foreground">Ordering as <b>{patientName}</b></p>
               {blocked.length > 0 && (
-                <p className="rounded-md border border-rose-300 bg-rose-50 p-3 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
-                  Rx-only items need a valid prescription: {blocked.map((b) => b.brand).join(", ")}. Remove them or ask your doctor to issue one.
-                </p>
+                <div className="space-y-2 rounded-md border border-rose-300 bg-rose-50 p-3 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+                  <p>These Rx-only items must be on a valid prescription before you can order: <b>{[...new Set(blocked.map((b) => b.brand))].join(", ")}</b>.</p>
+                  {unlisted.length > 0
+                    ? <Link href={uploadRxHref(unlisted)} className={cn(buttonVariants({ variant: "outline" }), "w-full bg-background text-foreground")}><Upload /> Upload a prescription</Link>
+                    : <p>You uploaded one. An admin is checking it.</p>}
+                </div>
               )}
               <fieldset className="space-y-2">
                 <legend className="mb-1 font-medium">Payment</legend>
@@ -171,7 +179,7 @@ export function CartView() {
                 )}
                 <p className="text-xs text-muted-foreground">
                   {method === "cod"
-                    ? "Pay the pharmacy when the order arrives."
+                    ? "Place the order, then pay it in My orders. The pharmacy starts once it is paid."
                     : "Simulated payment: no money moves. Use a test number, e.g. 01712345678 or card 4242 4242 4242 4242. Only the last 4 digits are kept."}
                 </p>
               </fieldset>

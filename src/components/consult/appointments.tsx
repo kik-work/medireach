@@ -13,6 +13,7 @@ import { StatCard } from "@/components/shared/stat-card";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Avatar, ModeLabel } from "@/components/consult/parts";
 import { useDashboardData } from "@/components/dashboard/data-provider";
+import { useDecision, type DecisionText } from "@/components/dashboard/decision-dialog";
 import { confirmAction, EmptyState, FilterTabs, Notice, SectionHeader, selectClass, useFeedback } from "@/components/dashboard/shared";
 import { bookableDates, formatDay, freeSlots, isActive, isLive } from "@/lib/consult";
 import { doctorImage } from "@/lib/images";
@@ -116,6 +117,7 @@ export function PatientAppointments() {
 /** Reschedule or decline form shown under an appointment. */
 function ResponsePanel({ a, kind, profile, onDone }: { a: Appointment; kind: "reschedule" | "decline"; profile?: DoctorProfile; onDone: () => void }) {
   const { busy, run } = useDashboardData();
+  const report = useDecision();
   // The appointment's own slot counts as free while it is being moved.
   const free = busy.filter((b) => !(b.date === a.date && b.time === a.time));
   const dates = profile ? bookableDates().filter((d) => freeSlots(profile, d, free).length > 0) : [];
@@ -134,7 +136,12 @@ function ResponsePanel({ a, kind, profile, onDone }: { a: Appointment; kind: "re
     if (kind === "reschedule" && !time) return setError("Choose the new time.");
     setError(null);
     setSaving(true);
-    const r = await run("PATCH", `/api/appointments/${a.id}`, kind === "reschedule" ? { action: "reschedule", date, time, note } : { action: "decline", note });
+    const r = await report(
+      run("PATCH", `/api/appointments/${a.id}`, kind === "reschedule" ? { action: "reschedule", date, time, note } : { action: "decline", note }),
+      kind === "reschedule"
+        ? { loading: "Sending the new time…", success: `Moved to ${formatDay(date)} at ${time}.` }
+        : { loading: "Declining request…", success: "Appointment declined." },
+    );
     setSaving(false);
     if (!r.ok) return setError(r.error);
     onDone();
@@ -254,7 +261,7 @@ type Tab = "requests" | "upcoming" | "history";
 
 export function DoctorAppointments() {
   const d = useDashboardData();
-  const { done, node } = useFeedback();
+  const report = useDecision();
   const profile = d.doctorProfiles[0];
   const [tab, setTab] = useState<Tab>("requests");
   const [panel, setPanel] = useState<{ id: string; kind: "reschedule" | "decline" } | null>(null);
@@ -270,8 +277,8 @@ export function DoctorAppointments() {
   };
   const patient = (id: string) => d.users.find((u) => u.id === id)?.name ?? "Patient";
 
-  async function respond(a: Appointment, body: object, okText: string) {
-    await done(d.run("PATCH", `/api/appointments/${a.id}`, body), okText);
+  async function respond(a: Appointment, body: object, text: DecisionText) {
+    await report(d.run("PATCH", `/api/appointments/${a.id}`, body), text);
   }
 
   return (
@@ -297,7 +304,6 @@ export function DoctorAppointments() {
           ]}
         />
 
-        {node}
         {lists[tab].length === 0 && <EmptyState icon={CalendarCheck}>{empty[tab]}</EmptyState>}
         {lists[tab].map((a) => (
           <Card key={a.id}>
@@ -316,7 +322,7 @@ export function DoctorAppointments() {
               <div className="flex flex-wrap justify-end gap-2">
                 {a.status === "requested" && (
                   <>
-                    <Button size="sm" onClick={() => respond(a, { action: "approve" }, "Appointment approved. The patient can now chat or call.")}><Check /> Approve</Button>
+                    <Button size="sm" onClick={() => respond(a, { action: "approve" }, { loading: "Approving appointment…", success: "Appointment approved. The patient can now chat or call." })}><Check /> Approve</Button>
                     <Button size="sm" variant="outline" onClick={() => setPanel({ id: a.id, kind: "reschedule" })}><CalendarClock /> Reschedule</Button>
                     <Button size="sm" variant="destructive" onClick={() => setPanel({ id: a.id, kind: "decline" })}><X /> Decline</Button>
                   </>
